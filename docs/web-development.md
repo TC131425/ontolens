@@ -36,8 +36,9 @@ npm run dev
 Open [the development app](http://127.0.0.1:5173) or
 [the interactive API docs](http://127.0.0.1:8000/docs). Vite proxies `/api` and
 `/workspaces` to the API. If you change the API port, update the target in
-[the Vite config](../frontend/vite.config.ts). Native file dialogs run on the
-backend machine and require a desktop with Tk; Docker uses the mounted-folder picker.
+[the Vite config](../frontend/vite.config.ts). Imports use the browser's normal file
+dialog and a multipart upload. For links and folders, the desktop backend uses Tk;
+Docker uses the mounted-folder picker.
 
 ## Build and test
 

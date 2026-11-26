@@ -56,8 +56,13 @@ Both `stop` and `down` leave the bound host folders and their contents in place.
 
 ## Find files or move a project
 
-The Docker picker opens at **Local drive**. It browses mounted folders, not
-every drive on your computer, and does not upload files through the browser.
+**Add files** opens your computer's native file dialog, even outside the mount.
+Use **Select images** next to each ontology to include its local figures. The
+project copy keeps relative paths such as `figures/overview.svg`; the browser
+only uploads files you explicitly select. See the [workspace guide](workspace.md#create-or-open-a-project).
+
+**Link existing file** and project/output folder selection use the Docker picker.
+It opens at **Local drive** and browses mounted folders, not every host drive.
 Paste a path inside the mount or browse to a folder. You can filter the current
 folder by name, revisit recent folders, create a subfolder or select several
 ontology files. In the example above, `D:/Ontologies/library` corresponds to
@@ -121,3 +126,12 @@ To check persistence, restart the container and rerun the script with
 `--verify /data/docker-smoke-<ID>/manifest.json`, using the path printed on the
 first run. The same manifest can be used with `--archive` or `--pdf` to check
 those exports without creating another project.
+
+To test both file pickers in a headless browser **without changing any saved
+projects**, run the isolated [upload check](../scripts/docker_upload_smoke.py):
+
+```powershell
+Get-Content scripts/docker_upload_smoke.py -Raw | docker compose exec -T ontolens python -
+```
+
+On Linux or macOS: `docker compose exec -T ontolens python - < scripts/docker_upload_smoke.py`.

@@ -15,12 +15,27 @@ use **Add files** to select one or more ontologies. **Create project** writes
 are not overwritten. To work with an existing project, use **Open project** and
 select its YAML file. The project selector switches among registered projects.
 
-Leave **Copy ontologies and local images into the project** checked for a portable
-project. OntoLens copies sources into `sources/<ontology-id>/`, copies referenced
-local images and adjusts paths in the copies; originals remain untouched. Missing
-local images block copying. With copying off, the project links to the original
-files instead. Moving them can break those links. In Docker, the picker browses
-[mounted folders](docker.md#choose-storage); outside Docker it uses the backend computer's native dialog.
+**Add files** opens your computer's normal file dialog, including in Firefox
+with Docker. Selected ontology files are uploaded when you create the project
+and saved unchanged under `sources/<ontology-id>/`. They need not be inside a
+Docker mount. Changes to the originals do not change these project copies.
+Beside each selected ontology, use **Select images** to attach its local figures.
+For example, if the ontology contains `![Overview](figures/overview.svg)`, select
+`overview.svg`; OntoLens creates `figures/overview.svg` beside the project copy.
+Select any local images referenced inside an SVG as well. Copies keep the ontology
+bytes unchanged; the HTML export bundles the figures in its own `img/` folder.
+
+Image selection is optional. When you attach images, include all local image
+references for that ontology and use distinct filenames within its selection.
+Two ontologies may each have their own `overview.svg`. Paths must be relative
+and stay within the ontology folder; online images remain external. Unreferenced
+attachments are saved under `figures/` but not added to the documentation.
+The 32-file and 64 MiB request limits include both ontologies and images.
+
+**Link existing file** keeps the original as the working source, so later
+changes and relative image paths remain available without copying. In Docker
+choose from [mounted folders](docker.md#choose-storage); outside Docker the
+dialog runs on the backend computer. You can mix imports and links in one project.
 
 ## Choose an output
 
@@ -88,8 +103,9 @@ To link an existing one, select its `index.html` and keep its subfolders in plac
 
 ## Manage projects and members
 
-Use **Project settings > Project ontologies > Add ontologies** to add files with
-the same copy-or-link choice as during project creation. Removing an ontology
+Under **Project settings > Project ontologies**, use **Add files**, optionally
+**Select images** per ontology, then **Import selection**. **Link existing file**
+still links an original without copying. Removing an ontology
 updates the project, not the source files or historical exports. Rebuild a portal
 to reflect the new membership. An existing project can have no members; it must
 have at least one to build a portal.
