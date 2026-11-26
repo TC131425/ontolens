@@ -113,7 +113,7 @@ def render_markdown(doc: OntologyDoc, *, quality_report: bool = False, graph: st
     if doc.hero_figures:
         section("figures", "Figures")
         for figure in doc.hero_figures:
-            src = quote(figure.src, safe="/") if figure.src.startswith("img/") else figure.src
+            src = figure.src
             lines.extend(["!" + _link(figure.alt or figure.title, src, local=True), "", _text(figure.title), ""])
     if graph:
         section("graph", "Ontology graph")

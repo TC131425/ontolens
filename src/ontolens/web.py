@@ -18,7 +18,7 @@ from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import Depends, FastAPI, HTTPException, Header
 from pydantic import BaseModel, ConfigDict, StrictBool, Field
 from ruamel.yaml import YAML
 from yaml import YAMLError
@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
 from .project import load_project
+from .ontology_upload import project_source, staged_ontologies, upload_form
 from .parser import load_ontology
 from .render import _is_external
 from .scaffold import create_content
@@ -427,6 +428,15 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
     @app.post('/api/ontologies')
     def add_ontologies(request: AddOntologiesRequest, x_ontolens_write: str | None = Header(default=None)):
         require_write(x_ontolens_write)
+        return add_sources(request)
+
+    @app.post('/api/ontologies/import')
+    def import_ontologies(form=Depends(upload_form)):
+        with staged_ontologies(form) as uploaded:
+            request = AddOntologiesRequest(revision=str(form.get('revision', '')), paths=[str(p) for p in uploaded], copy_sources=False)
+            return add_sources(request, uploaded)
+
+    def add_sources(request, uploaded=()):
         with write_lock:
             raw, yaml, document, _ = editable(None, request.revision)
             loaded = project()
@@ -455,10 +465,8 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
                         identity = f'ontology-{stem}-{suffix}'
                         suffix += 1
                     ids.add(identity.casefold())
-                    target = source
-                    if request.copy_sources:
-                        from .source_bundle import copy_ontology
-                        target = copy_ontology(source, config.parent / 'sources' / identity)
+                    target = project_source(source, config.parent / 'sources' / identity,
+                                            uploaded=source in uploaded, copy_local=request.copy_sources)
                     entry = {'id': identity, 'input': stored_path(target)}
                     # A new entry has no editorial source, even if defaults enable checks.
                     if document.get('defaults', {}).get('check_content'):
@@ -1011,6 +1019,22 @@ def create_app(config_path: Path | None = None) -> FastAPI:
     def new_project(request: NewProject, x_ontolens_write: str | None = Header(default=None)):
         if x_ontolens_write != '1':
             raise HTTPException(403, 'Missing write header')
+        return create_with_sources(request)
+
+    @app.post('/api/projects/import')
+    def import_project(form=Depends(upload_form)):
+        from .deployment import data_root, selected_path
+        directory = str(form.get('directory', ''))
+        links = [str(value) for value in form.getlist('links')]
+        if data_root() is not None:
+            directory = str(selected_path(directory))
+            links = [str(selected_path(value)) for value in links]
+        with staged_ontologies(form) as uploaded:
+            request = NewProject(name=str(form.get('name', '')), directory=directory,
+                                 ontologies=links + [str(p) for p in uploaded])
+            return create_with_sources(request, uploaded)
+
+    def create_with_sources(request, uploaded=()):
         with registry_lock:
             name = request.name.strip()
             parent = Path(request.directory)
@@ -1057,10 +1081,10 @@ def create_app(config_path: Path | None = None) -> FastAPI:
                 raise HTTPException(422, f'Projektordner konnte nicht erstellt werden: {error}') from error
             try:
                 path = directory / 'ontolens.project.yaml'
-                if request.copy_sources:
-                    from .source_bundle import copy_ontology
-                    for entry, source in zip(entries, inputs):
-                        copied = copy_ontology(source, directory / 'sources' / entry['id'])
+                for entry, source in zip(entries, inputs):
+                    copied = project_source(source, directory / 'sources' / entry['id'],
+                                            uploaded=source in uploaded, copy_local=request.copy_sources)
+                    if copied != source:
                         entry['input'] = copied.relative_to(directory).as_posix()
                 with path.open('x', encoding='utf-8') as stream:
                     YAML().dump(document, stream)

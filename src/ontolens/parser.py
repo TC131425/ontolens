@@ -6,7 +6,7 @@ from typing import Iterable
 
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import DCTERMS, OWL, RDF, RDFS, SKOS, XSD
+from rdflib.namespace import DCTERMS, FOAF, OWL, RDF, RDFS, SKOS, XSD
 
 from .model import Agent, HeroFigure, MetadataItem, OntologyDoc, QualityIssue, QualityReport, QualitySection, RestrictionDoc, TermDoc, UsedOntology, Value
 
@@ -15,7 +15,9 @@ SCHEMA = Namespace("https://schema.org/")
 SCHEMA_HTTP = Namespace("http://schema.org/")
 VANN = Namespace("http://purl.org/vocab/vann/")
 BIBO = Namespace("http://purl.org/ontology/bibo/")
-FOAF = Namespace("http://xmlns.com/foaf/0.1#")
+LEGACY_FOAF = Namespace("http://xmlns.com/foaf/0.1#")
+IMAGE_PREDICATES = {FOAF.logo: "Logo", FOAF.depiction: "Diagram",
+                    LEGACY_FOAF.logo: "Logo", LEGACY_FOAF.depiction: "Diagram"}
 VS = Namespace("http://www.w3.org/2003/06/sw-vocab-status/ns#")
 
 BUILTIN_NAMESPACES = (
@@ -29,6 +31,7 @@ BUILTIN_NAMESPACES = (
     str(SCHEMA_HTTP),
     str(BIBO),
     str(FOAF),
+    str(LEGACY_FOAF),
     str(VS),
 )
 
@@ -84,8 +87,7 @@ ONTOLOGY_METADATA = (
     (OWL.imports, "Imports"),
     (RDFS.seeAlso, "See also"),
     (SCHEMA.codeRepository, "Code repository"),
-    (FOAF.logo, "Logo"),
-    (FOAF.depiction, "Diagram"),
+    *IMAGE_PREDICATES.items(),
 )
 
 MANDATORY_METADATA = {

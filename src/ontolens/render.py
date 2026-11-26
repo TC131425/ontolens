@@ -8,11 +8,11 @@ import json
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 from jinja2 import Environment, PackageLoader, select_autoescape
 
-from .assets import AssetBundle, inline_script
+from .assets import AssetBundle, IMAGE_SUFFIXES, inline_script
 from .content import combine_documentation, read_editorial_source, render_editorial_content
 from .model import DownloadLink, MetadataItem, OntologyDoc
 from .parser import load_ontology
@@ -96,7 +96,7 @@ def generate(
         notices.extend(issue.message for section in doc.quality.sections for issue in section.issues)
         if skip_missing_images:
             notices.extend(f"Abbildung übersprungen: {figure.src}" for figure in doc.hero_figures
-                           if not _is_external(figure.src) and not (input_path.parent / figure.src).is_file())
+                           if not _is_external(figure.src) and not _figure_source(input_path.parent, figure.src).is_file())
     if not _final_path:
         output_path = _timestamped_output_path(output_path, generated_at)
     if not _final_path and "markdown" in formats:
@@ -190,20 +190,37 @@ def _with_default_download(doc: OntologyDoc, input_path: Path, output_dir: Path)
     return replace(doc, downloads=(DownloadLink(label, href, suffix.lstrip(".") or "source", media_type),) + doc.downloads)
 
 
+def _figure_source(directory, src):
+    return Path(src) if Path(src).is_absolute() else directory / unquote(urlsplit(src).path)
+
+
 def _bundle_hero_assets(doc: OntologyDoc, source_dir: Path, assets: AssetBundle, skip_missing_images: bool = False) -> OntologyDoc:
-    if not doc.hero_figures:
-        return doc
     figures = []
     for figure in doc.hero_figures:
         src = figure.src
         if not _is_external(src):
-            source = Path(src) if Path(src).is_absolute() else source_dir / src
+            source = _figure_source(source_dir, src)
             if skip_missing_images and not source.is_file():
                 warnings.warn(f"Skipping missing ontology image: {source}", stacklevel=2)
                 continue
-            src = assets.copy_image(source)
+            fragment = urlsplit(src).fragment
+            src = quote(assets.copy_image(source)) + ('#' + fragment if fragment else '')
         figures.append(replace(figure, src=src))
-    return replace(doc, hero_figures=tuple(figures))
+    def metadata_image(value):
+        ref = value.href or value.text
+        url = urlsplit(ref.removeprefix(source_dir.resolve().as_uri() + '/'))
+        if url.scheme or url.netloc or not url.path:
+            return value
+        path = (source_dir / unquote(url.path)).resolve()
+        if (not path.is_relative_to(source_dir.resolve()) or path.suffix.lower() not in IMAGE_SUFFIXES
+                or not path.is_file()):
+            return value
+        href = quote(assets.copy_image(path)) + ('#' + url.fragment if url.fragment else '')
+        return replace(value, href=href, text=path.name if value.text.startswith('file:') else value.text)
+
+    metadata = tuple(replace(item, values=tuple(metadata_image(v) for v in item.values))
+                     if item.label in {'Diagram', 'Logo'} else item for item in doc.metadata)
+    return replace(doc, hero_figures=tuple(figures), metadata=metadata)
 
 
 def _is_external(src: str) -> bool:

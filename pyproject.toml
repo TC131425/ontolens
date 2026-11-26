@@ -25,7 +25,7 @@ dev = [
 ]
 
 [project.optional-dependencies]
-web = ["fastapi>=0.115", "uvicorn>=0.34", "ruamel.yaml>=0.18"]
+web = ["fastapi>=0.115", "uvicorn>=0.34", "ruamel.yaml>=0.18", "python-multipart>=0.0.20"]
 pdf = ["playwright>=1.49"]
 
 [project.scripts]

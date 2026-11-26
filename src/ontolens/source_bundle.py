@@ -8,10 +8,9 @@ from xml.etree import ElementTree
 
 from bs4 import BeautifulSoup
 from rdflib import Graph, Literal, URIRef
-from rdflib.namespace import FOAF
 
-from .assets import AssetBundle
-from .parser import FORMAT_BY_SUFFIX
+from .assets import AssetBundle, IMAGE_SUFFIXES
+from .parser import FORMAT_BY_SUFFIX, IMAGE_PREDICATES
 
 
 def copy_ontology(source: Path, destination: Path, *, notices: list[str] | None = None, rdf_format: str | None = None) -> Path:
@@ -34,7 +33,7 @@ def copy_ontology(source: Path, destination: Path, *, notices: list[str] | None 
         else:
             path = base / unquote(parsed.path)
         path = path.resolve()
-        if path.suffix.lower() not in {'.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.tif', '.tiff', '.ico'}:
+        if path.suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError(f'Unsupported image file: {path}')
         if path in copied:
             return copied[path] + (f'#{parsed.fragment}' if parsed.fragment else '')
@@ -62,24 +61,35 @@ def copy_ontology(source: Path, destination: Path, *, notices: list[str] | None 
     graph = Graph()
     rdf_format = rdf_format or FORMAT_BY_SUFFIX[source.suffix.lower()]
     graph.parse(source, format=rdf_format)
+    changed = map_image_refs(graph, lambda ref: image(ref, source.parent), rdf_format)
+    target = destination / source.name
+    if changed:
+        graph.serialize(target, format=rdf_format)
+    else:
+        shutil.copy2(source, target)
+    return target
+
+
+def map_image_refs(graph, image, rdf_format):
+    """Visit local or remote image references in annotations, preserving RDF terms."""
     changed = False
     pattern = re.compile(r'(!\[[^\]]*\]\()([^\s)]+)([^)]*\))')
     for subject, predicate, value in list(graph):
         replacement = value
         if isinstance(value, Literal):
             text = str(value)
-            updated = pattern.sub(lambda match: match[1] + image(match[2], source.parent) + match[3], text)
+            updated = pattern.sub(lambda match: match[1] + image(match[2]) + match[3], text)
             if '<img' in updated.lower():
                 soup = BeautifulSoup(updated, 'html.parser')
                 for tag in soup.find_all('img', src=True):
-                    tag['src'] = image(tag['src'], source.parent)
+                    tag['src'] = image(tag['src'])
                 updated = str(soup)
-            if predicate in (FOAF.logo, FOAF.depiction) and updated.strip() and '<' not in updated:
-                updated = image(updated, source.parent)
+            if predicate in IMAGE_PREDICATES and updated.strip() and '<' not in updated:
+                updated = image(updated)
             if updated != text:
                 replacement = Literal(updated, lang=value.language, datatype=value.datatype)
-        elif isinstance(value, URIRef) and predicate in (FOAF.logo, FOAF.depiction):
-            href = image(str(value), source.parent)
+        elif isinstance(value, URIRef) and predicate in IMAGE_PREDICATES:
+            href = image(str(value))
             if rdf_format == 'nt' and href != str(value):
                 raise ValueError('Local image IRIs in N-Triples cannot be made relative. Use Turtle for a portable copy.')
             replacement = URIRef(href)
@@ -87,9 +97,4 @@ def copy_ontology(source: Path, destination: Path, *, notices: list[str] | None 
             graph.remove((subject, predicate, value))
             graph.add((subject, predicate, replacement))
             changed = True
-    target = destination / source.name
-    if changed:
-        graph.serialize(target, format=rdf_format)
-    else:
-        shutil.copy2(source, target)
-    return target
+    return changed

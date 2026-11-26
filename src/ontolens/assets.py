@@ -10,6 +10,8 @@ from xml.etree import ElementTree
 
 from markupsafe import Markup
 
+IMAGE_SUFFIXES = {'.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.tif', '.tiff', '.ico'}
+
 
 @lru_cache(maxsize=None)
 def inline_script(filename: str, license_filename: str | None = None) -> Markup:
