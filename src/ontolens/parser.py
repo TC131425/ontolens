@@ -35,6 +35,10 @@ BUILTIN_NAMESPACES = (
 CORE_PREFIXES = {"", "owl", "rdf", "rdfs", "xml", "xsd"}
 OWL_BACKWARD_COMPATIBILITY = URIRef("http://www.w3.org/2002/07/owl#backwardCompatibility")
 OWL_INCOMPATIBLE_WITH = URIRef("http://www.w3.org/2002/07/owl#incompatibleWith")
+LITERAL_RANGES = {
+    RDFS.Literal, OWL.real, OWL.rational, RDF.langString, RDF.HTML,
+    RDF.XMLLiteral, RDF.JSON, RDF.PlainLiteral, URIRef(str(RDF) + "dirLangString"),
+}
 
 FORMAT_BY_SUFFIX = {
     ".ttl": "turtle",
@@ -388,7 +392,7 @@ def _object_values(
     for obj in graph.objects(subject, predicate):
         if isinstance(obj, BNode) and not include_blank:
             continue
-        values.append(_value(graph, obj, language))
+        values.append(_value(graph, obj, language, classify_range=predicate == RDFS.range))
     return tuple(sorted((value for value in values if value.text), key=lambda v: v.text))
 
 
@@ -402,24 +406,33 @@ def _value_sort_key(value: Value, language: str) -> tuple[int, str, str]:
     return rank, value.lang or "", value.text.lower()
 
 
-def _value(graph: Graph, obj: URIRef | BNode | Literal, language: str, seen: frozenset = frozenset()) -> Value:
+def _value(graph: Graph, obj: URIRef | BNode | Literal, language: str, seen: frozenset = frozenset(), *, classify_range: bool = False) -> Value:
     if isinstance(obj, Literal):
         return Value(str(obj), obj.language)
     if isinstance(obj, URIRef):
         label = _best_literal(graph, obj, (RDFS.label, SKOS.prefLabel), language)
-        return Value(label or _curie(graph, obj), href=str(obj))
+        datatype = classify_range and (obj in XSD or obj in LITERAL_RANGES or (obj, RDF.type, RDFS.Datatype) in graph)
+        return Value(label or _curie(graph, obj), href=str(obj), is_datatype=datatype)
     if isinstance(obj, BNode):
         if obj in seen:
             return Value("Cyclic expression")
         seen = seen | {obj}
+        datatype = classify_range and (obj, RDF.type, RDFS.Datatype) in graph
         union = graph.value(obj, OWL.unionOf)
         if union is not None:
-            members = tuple(_value(graph, item, language, seen) for item in Collection(graph, union))
+            members = tuple(_value(graph, item, language, seen, classify_range=classify_range) for item in Collection(graph, union))
             if members:
-                return Value(f"unionOf ({', '.join(member.text for member in members)})", union_members=members)
+                return Value(f"unionOf ({', '.join(member.text for member in members)})", union_members=members,
+                             is_datatype=datatype or all(member.is_datatype for member in members))
+        enumeration = graph.value(obj, OWL.oneOf)
+        if enumeration is not None:
+            items = tuple(Collection(graph, enumeration))
+            values = tuple(_value(graph, item, language, seen).text or '""' for item in items)
+            return Value(f"oneOf ({', '.join(values)})", one_of_values=values,
+                         is_datatype=datatype or (classify_range and bool(items) and all(isinstance(v, Literal) for v in items)))
         expression = _blank_node_expression(graph, obj, language, seen)
         if expression:
-            return Value(expression)
+            return Value(expression, is_datatype=datatype)
         name = _node_name(graph, obj, language)
         return Value(name or "Anonymous node")
     return Value(str(obj))
@@ -429,7 +442,6 @@ def _blank_node_expression(graph: Graph, node: BNode, language: str, seen: froze
     for predicate, label in (
         (OWL.unionOf, "unionOf"),
         (OWL.intersectionOf, "intersectionOf"),
-        (OWL.oneOf, "oneOf"),
     ):
         list_node = _first(graph.objects(node, predicate))
         if list_node is not None:

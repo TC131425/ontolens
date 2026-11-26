@@ -19,6 +19,8 @@ ex:external a owl:ObjectProperty ; rdfs:domain ex:Thing ; rdfs:range <https://ex
 ex:data a owl:DatatypeProperty ; rdfs:domain ex:Thing ; rdfs:range rdfs:Literal .
 ex:externalData a owl:DatatypeProperty ; rdfs:domain <https://external.example/Class> ; rdfs:range <http://www.w3.org/2001/XMLSchema#string> .
 <https://external.example/Isolated> a owl:Class .
+ex:rdfClass a <http://www.w3.org/1999/02/22-rdf-syntax-ns#Property> ; rdfs:domain ex:Thing ; rdfs:range ex:Thing .
+ex:rdfLiteral a <http://www.w3.org/1999/02/22-rdf-syntax-ns#Property> ; rdfs:domain ex:Thing ; rdfs:range <http://www.w3.org/2001/XMLSchema#integer> .
 ''', encoding='utf-8')
     html = generate(source, tmp_path / 'filters.html', include_external_classes=True).read_text(encoding='utf-8')
     elements = json.loads(re.search(r'window\.ontolensVisualization = (.*);', html)[1])['elements']
@@ -38,6 +40,8 @@ for (const external of [false, true]) {
     assert.equal(visible.nodes.some(n => n.data.kind === 'external-class'), external);
     assert.equal(visible.nodes.some(n => n.data.id === 'https://external.example/Isolated'), external);
     assert.equal(visible.nodes.some(n => n.data.kind === 'literal'), datatype);
+    assert.equal(visible.edges.some(e => e.data.href === '#rdfLiteral'), datatype);
+    assert.equal(visible.edges.some(e => e.data.href === '#rdfClass'), true);
     assert.equal(visible.nodes.some(n => n.data.id === 'http://www.w3.org/2001/XMLSchema#string'), external && datatype);
     assert.equal(visible.edges.some(e => e.data.properties?.some(p => p.href === '#externalData')), external && datatype);
     const ids = new Set(visible.nodes.map(n => n.data.id));

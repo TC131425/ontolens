@@ -4,6 +4,7 @@ import shutil
 import re
 import warnings
 import colorsys
+import json
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -249,8 +250,8 @@ def _drop_empty(value):
 def _visualization_data(doc: OntologyDoc, show_missing_endpoints: bool = False, language: str = "en", include_external_classes: bool = False) -> dict:
     external_classes = doc.external_classes if include_external_classes else ()
     class_terms = [*doc.classes, *external_classes]
-    object_property_terms = list(doc.object_properties)
-    datatype_property_terms = list(doc.datatype_properties)
+    owl_property_uris = {term.uri for group in (doc.object_properties, doc.datatype_properties, doc.annotation_properties)
+                         for term in group}
     class_by_uri = {term.uri: term for term in class_terms}
     nodes = []
     edges = []
@@ -274,9 +275,12 @@ def _visualization_data(doc: OntologyDoc, show_missing_endpoints: bool = False, 
             if equivalent.href in seen_nodes:
                 _append_equivalent_class_edges(edges, seen_edges, term.uri, equivalent.href)
 
-    for term in object_property_terms:
-        _append_property_edges(nodes, edges, seen_nodes, seen_edges, class_by_uri, term, show_missing_endpoints, language)
-    _append_datatype_property_edges(nodes, edges, seen_nodes, seen_edges, class_by_uri, datatype_property_terms)
+    for term in doc.object_properties:
+        _append_property_edges(nodes, edges, seen_nodes, seen_edges, class_by_uri, term, show_missing_endpoints)
+    _append_datatype_property_edges(nodes, edges, seen_nodes, seen_edges, class_by_uri, doc.datatype_properties)
+    for term in doc.rdf_properties:
+        if term.uri not in owl_property_uris:
+            _append_property_edges(nodes, edges, seen_nodes, seen_edges, class_by_uri, term, show_missing_endpoints)
 
     legend = _graph_ontology_colors(doc, nodes)
     return {"elements": {"nodes": nodes, "edges": edges}, "ontologies": legend, "counts": {"nodes": len(nodes), "edges": len(edges)}}
@@ -342,6 +346,8 @@ def _append_edge(
         edge["data"]["label"] = ""
     if href:
         edge["data"]["href"] = href
+        # Labels need not be unique, even for predicates with the same endpoints.
+        edge["data"]["id"] = f"{edge_kind}:{href}:{source}->{target}"
     if offset is not None:
         edge["data"]["offset"] = offset
     if arrow:
@@ -364,18 +370,23 @@ def _append_equivalent_class_edges(edges: list[dict], seen_edges: set[str], sour
     edges.append({"data": {"id": f"{pair_key}:b", "source": source, "target": target, "label": "", "edgeKind": "equivalent-class-parallel", "offset": -5, "arrow": "none"}})
 
 
-def _append_node(nodes: list[dict], seen_nodes: set[str], node_id: str, label: str, curie: str, kind: str, href: str | None = None) -> None:
+def _append_node(nodes: list[dict], seen_nodes: set[str], node_id: str, label: str, curie: str, kind: str,
+                 href: str | None = None, *, one_of_values: tuple[str, ...] = ()) -> None:
     if node_id in seen_nodes:
         return
     seen_nodes.add(node_id)
-    nodes.append({"data": {"id": node_id, "label": label, "curie": curie, "kind": kind, "href": href}})
+    data = {"id": node_id, "label": label, "curie": curie, "kind": kind, "href": href}
+    if len(one_of_values) >= 4:
+        data["label"] = data["curie"] = f"oneOf ({', '.join(one_of_values[:3])}, ...)"
+        data["oneOfValues"] = one_of_values
+    nodes.append({"data": data})
 
 
-def _union_endpoints(values):
+def _union_endpoints(values, *, keep_datatypes=False):
     # Expand alternatives only; intersections and restrictions are not unions.
     for value in values:
-        if value.union_members:
-            yield from _union_endpoints(value.union_members)
+        if value.union_members and not (keep_datatypes and value.is_datatype):
+            yield from _union_endpoints(value.union_members, keep_datatypes=keep_datatypes)
         else:
             yield value
 
@@ -388,42 +399,40 @@ def _append_property_edges(
     class_by_uri: dict[str, object],
     term,
     show_missing_endpoints: bool = False,
-    language: str = "en",
-) -> bool:
+) -> None:
     kind = _visual_kind(term.kind)
-    domain_values = tuple(_union_endpoints(term.domains))
-    range_values = tuple(_union_endpoints(term.ranges))
-    domains = [value.href for value in domain_values if value.href in class_by_uri]
-    ranges = [value.href for value in range_values if value.href in class_by_uri]
+    incomplete = not term.domains or not term.ranges
+    if incomplete and (not show_missing_endpoints or not (term.domains or term.ranges)):
+        return
 
-    if kind == "object-property" and term.domains and term.ranges:
-        # Referenced classes need not be declared in the input ontology.
-        for value in (*domain_values, *range_values):
-            if value.href and value.href not in class_by_uri:
-                _append_node(nodes, seen_nodes, value.href, value.text, value.text, "external-class", value.href)
-        domains = [value.href for value in domain_values if value.href]
-        ranges = [value.href for value in range_values if value.href]
+    def endpoints(values, side):
+        if not values:
+            identity = f"missing-{side}:{term.uri}"
+            _append_node(nodes, seen_nodes, identity, "", "", "missing-endpoint", f"#{term.anchor}")
+            return [identity]
+        ids = []
+        rdf_range = kind == "rdf-property" and side == "range"
+        for index, value in enumerate(_union_endpoints(values, keep_datatypes=rdf_range)):
+            if rdf_range and value.is_datatype:
+                identity, label = _literal_target(value, class_by_uri)
+                _append_node(nodes, seen_nodes, identity, label, label, "literal", one_of_values=value.one_of_values)
+            else:
+                identity = value.href
+                if not identity:
+                    if not incomplete:
+                        continue
+                    identity = f"expression:{term.uri}:{index}"
+                if identity not in class_by_uri:
+                    _append_node(nodes, seen_nodes, identity, value.text, value.text, "external-class", value.href,
+                                 one_of_values=value.one_of_values)
+            ids.append(identity)
+        return ids
 
-    # Only genuinely absent declarations get placeholders, never unresolved IRIs.
-    if show_missing_endpoints and kind == "object-property" and bool(term.domains) != bool(term.ranges):
-        missing = "range" if term.domains else "domain"
-        placeholder = f"missing-{missing}:{term.uri}"
-        _append_node(nodes, seen_nodes, placeholder, "", "", "missing-endpoint", f"#{term.anchor}")
-        endpoints = []
-        for index, value in enumerate(domain_values or range_values):
-            identity = value.href or f"expression:{term.uri}:{index}"
-            if identity not in class_by_uri:
-                _append_node(nodes, seen_nodes, identity, value.text, value.text, "external-class")
-            endpoints.append(identity)
-        domains, ranges = (endpoints, [placeholder]) if missing == "range" else ([placeholder], endpoints)
-
-    if kind == "object-property" and domains and ranges:
-        for domain in domains:
-            for range_value in ranges:
-                _append_edge(edges, seen_edges, domain, range_value, term.title, "object-property", f"#{term.anchor}")
-        return True
-
-    return False
+    domains = endpoints(term.domains, "domain")
+    ranges = endpoints(term.ranges, "range")
+    for domain in domains:
+        for target in ranges:
+            _append_edge(edges, seen_edges, domain, target, term.title, kind, f"#{term.anchor}")
 
 
 def _append_datatype_property_edges(
@@ -432,9 +441,9 @@ def _append_datatype_property_edges(
     seen_nodes: set[str],
     seen_edges: set[str],
     class_by_uri: dict[str, object],
-    terms: list,
+    terms: tuple,
 ) -> None:
-    groups: dict[tuple[str, str], dict] = {}
+    groups: dict[tuple[str, str], list] = {}
     for term in terms:
         domain_values = tuple(_union_endpoints(term.domains))
         for value in domain_values:
@@ -446,14 +455,14 @@ def _append_datatype_property_edges(
             ranges = [None]
         for domain in domains:
             for range_value in ranges:
-                literal_id, literal_label = _literal_target(term, range_value)
+                literal_id, literal_label = _literal_target(range_value, class_by_uri)
                 key = (domain, literal_id)
-                group = groups.setdefault(key, {"domain": domain, "literal_id": literal_id, "literal_label": literal_label, "terms": []})
-                group["terms"].append(term)
+                _append_node(nodes, seen_nodes, literal_id, literal_label, literal_label, "literal",
+                             one_of_values=range_value.one_of_values if range_value else ())
+                groups.setdefault(key, []).append(term)
 
-    for group in groups.values():
-        terms_for_group = sorted(group["terms"], key=lambda item: item.title.lower())
-        _append_node(nodes, seen_nodes, group["literal_id"], group["literal_label"], group["literal_label"], "literal")
+    for (domain, literal_id), members in groups.items():
+        terms_for_group = sorted(members, key=lambda item: item.title.lower())
         property_count = len(terms_for_group)
         label = f"{property_count} datatype {'property' if property_count == 1 else 'properties'}"
         properties = [
@@ -463,17 +472,20 @@ def _append_datatype_property_edges(
         _append_edge(
             edges,
             seen_edges,
-            group["domain"],
-            group["literal_id"],
+            domain,
+            literal_id,
             label,
             "datatype-property",
             properties=properties,
         )
 
 
-def _literal_target(term, range_value) -> tuple[str, str]:
+def _literal_target(range_value, class_by_uri) -> tuple[str, str]:
     if range_value is None:
         return "literal:Literal", "Literal"
     if range_value.href:
-        return range_value.href, range_value.text
+        identity = range_value.href
+        return (f"literal:{identity}" if identity in class_by_uri else identity), range_value.text
+    if range_value.one_of_values:
+        return "literal:oneOf:" + json.dumps(range_value.one_of_values, ensure_ascii=False), range_value.text
     return f"literal:{range_value.text}", range_value.text

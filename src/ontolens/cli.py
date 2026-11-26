@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--recommendations", action="store_true", help="Show missing recommended ontology metadata fields as placeholders.")
     parser.add_argument("--theme", choices=("light", "dark", "both"), default="light", help="Fixed HTML color scheme; both creates light/ and dark/ variants.")
     parser.add_argument("--custom-annotations", action="store_true", help="Include custom owl:AnnotationProperty values in term tables.")
-    parser.add_argument("--show-missing-endpoints", action="store_true", help="Show graph placeholders for object properties missing either domain or range (not both).")
+    parser.add_argument("--show-missing-endpoints", action="store_true", help="Show graph placeholders for object or generic RDF properties missing either domain or range (not both).")
     parser.add_argument("--include-external-classes", action=argparse.BooleanOptionalAction, default=False, help="Include every explicitly declared external class in the graph, even without a connection to local terms.")
     parser.add_argument("--quality-report", action="store_true", help="Include the ontology quality report.")
     parser.add_argument("--check-content", action="store_true", help="Report missing or empty Markdown chapters without blocking the HTML build; requires --content.")

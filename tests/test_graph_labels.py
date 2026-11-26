@@ -94,6 +94,7 @@ def test_svg_keeps_label_anchors_bends_and_foreground_layer():
     if not node:
         pytest.skip('Node.js is required to execute SVG export')
     template = (Path(__file__).parents[1] / 'src/ontolens/templates/documentation.html.j2').read_text(encoding='utf-8')
+    relations = template[template.index('      function exportRelationKeys()'):template.index('      async function exportRaster(')]
     export = template[template.index('      function exportSvg() {'):]
     export = export[:export.index('\n      document.getElementById("reset-graph-layout")')]
     script = '''
@@ -103,18 +104,18 @@ const edgeLabelPositions = new Map([['one',{x:100,y:80,box:{x1:55,y1:65,x2:145,y
   ['two',{x:100,y:130,box:{x1:55,y1:115,x2:145,y2:145}}]]);
 const makeEdge = id => ({
   id:()=>id, source:()=>({position:()=>({x:0,y:0})}), target:()=>({position:()=>({x:200,y:0})}),
-  data:key=>({edgeKind:'object-property',label:'Label '+id,arrow:'triangle'}[key]),
-  style:key=>({'font-size':'14','font-weight':'400','curve-style':'segments',label:'Label '+id}[key]),
+  data:key=>({edgeKind:id === 'one' ? 'rdf-property' : 'object-property',label:'Label '+id,arrow:'triangle'}[key]),
+  style:key=>({'font-size':'14','font-weight':'400','curve-style':'segments','line-color':'#426a92',label:'Label '+id}[key]),
   segmentPoints:()=>[{x:100,y:80}], sourceEndpoint:()=>({x:20,y:10}), targetEndpoint:()=>({x:180,y:10})
 });
 const cy = {elements:()=>({boundingBox:()=>({x1:0,y1:0,w:200,h:150})}),
-  edges:selector=>selector?[]:[makeEdge('one'),makeEdge('two')], nodes:()=>[]};
+  edges:selector=>selector?(selector.includes("'rdf-property'")?[makeEdge('one')]:[]):[makeEdge('one'),makeEdge('two')], nodes:()=>[]};
 const positionEdgeLabels=()=>{}, datatypeLegendGroups=()=>[], ontologyLegendEntries=()=>[];
 const neighborhoodEdgeLabel=edge=>edge.data('label'), graphTextLines=text=>[text];
 const xmlEscape=text=>text, safeFileName=()=> 'graph.svg';
 let result;
 const downloadBlob=blob=>{result=blob;};
-''' + export + '''
+''' + relations + export + '''
 exportSvg();
 result.text().then(svg=>{
   assert(svg.includes('d="M20 10 L100 80 L180 10"'));
@@ -122,6 +123,8 @@ result.text().then(svg=>{
   assert(svg.includes('<text x="100" y="134.9"'));
   assert(svg.lastIndexOf('<path d="M20') < svg.indexOf('<text x="100"'));
   assert(svg.includes('width="90" height="30" fill="#fbfcfd"'));
+  assert(svg.includes('stroke-dasharray="8 3 2 3"'));
+  assert(svg.includes('>rdf:Property</text>'));
 });
 '''
     subprocess.run([node], input=script, text=True, capture_output=True, check=True, timeout=20)

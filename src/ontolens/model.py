@@ -9,6 +9,8 @@ class Value:
     lang: str | None = None
     href: str | None = None
     union_members: tuple[Value, ...] = ()
+    is_datatype: bool = False
+    one_of_values: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

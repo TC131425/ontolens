@@ -65,7 +65,7 @@ project bundle containing complete `light/` and `dark/` portal variants. Each
 variant has a fixed theme without a visitor toggle. The same applies when all
 selected entries inherit/set `theme: both`. For a single-file export, `both`
 places both HTML variants and their assets below the timestamped build folder.
-`show_missing_endpoints` defaults to false. When true, object properties with
+`show_missing_endpoints` defaults to false. When true, object properties and generic RDF properties with
 exactly one missing domain/range declaration get a visual placeholder for that
 endpoint. Both absent stays hidden; datatype properties and quality checks are
 unaffected. The setting also applies to documents generated in a portal build.

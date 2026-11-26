@@ -66,6 +66,20 @@ superclass; a double line denotes equivalence. Object properties are labelled ed
 Datatype properties sharing a domain and datatype are grouped on one connection;
 inspect it for the individual properties.
 
+Enumeration nodes (`owl:oneOf`) show up to three values. At four or more, the
+graph shows the first three followed by `...`. Click that node to read the
+complete ordered list in the side panel. PDF graphs and graph image exports
+use the same short label; the property reference keeps the full range in both
+HTML and PDF.
+
+A predicate explicitly declared as `rdf:Property` has its own labelled dash-dot
+arrow in the graph and its legend, including in PDF. A class range points to
+the class node; a literal range (for example `xsd:string`, `rdfs:Literal` or a
+declared `rdfs:Datatype`) points to a datatype box. Uncheck **Datatype properties**
+to hide those literal connections without hiding RDF connections between classes.
+A more specific OWL property declaration takes precedence; its edge is not drawn
+again as an RDF property. OntoLens does not infer the schema from instance triples.
+
 Double-click a class for its direct incoming and outgoing neighbors. Use the small
 arrow inside a node to open its reference entry (or its external IRI). **Entire graph**
 restores the overview. **Datatype properties** and **External references** are
@@ -78,8 +92,8 @@ renders a fresh snapshot of the full graph on a landscape page.
 | --- | --- |
 | Named domain and range, including external classes | A connection between the endpoints. External classes need not be declared locally. |
 | A domain or object range using `owl:unionOf` | Named alternatives, including nested unions, get separate connections. The reference table keeps the complete expression. Intersections are not treated as unions. |
-| An object property with exactly one missing endpoint | Hidden by default. `--show-missing-endpoints` draws an unlabelled square for the missing endpoint; it does not infer a class or suppress quality findings. |
-| An object property with neither endpoint | Hidden, even with placeholders enabled. |
+| An object property or generic RDF property with exactly one missing endpoint | Hidden by default. `--show-missing-endpoints` draws an unlabelled square for the missing endpoint; it does not infer a class or suppress quality findings. |
+| An object property or generic RDF property with neither endpoint | Hidden, even with placeholders enabled. |
 | Explicitly declared but otherwise unrelated external classes | `--include-external-classes` adds them. It does not fetch imports or change local class counts. |
 
 Both graph options are available in the web app and in project YAML.

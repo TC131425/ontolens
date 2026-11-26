@@ -68,6 +68,8 @@ async function renderPdfGraph(elements) {
       'text-margin-y':-8, 'text-background-color':'#fff', 'text-background-opacity':1, 'text-background-padding':3}},
     {selector:'edge[edgeKind = "subClassOf"]', style:{label:'', 'line-style':'solid'}},
     {selector:'edge[edgeKind = "object-property"]', style:{'line-style':'dashed'}},
+    {selector:'edge[edgeKind = "rdf-property"]', style:{'line-style':'dashed', 'line-dash-pattern':[8,3,2,3],
+      width:1.8, 'line-color':'#426a92', 'target-arrow-color':'#426a92'}},
     {selector:'edge[edgeKind = "datatype-property"]', style:{'line-style':'dotted', 'text-rotation':'none'}},
     {selector:'edge[edgeKind = "equivalent-class"], edge[edgeKind = "equivalent-class-parallel"]',
       style:{'curve-style':'segments', 'segment-distances':'data(offset)', 'segment-weights':0.5,

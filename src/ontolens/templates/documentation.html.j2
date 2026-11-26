@@ -725,6 +725,7 @@
       list-style: none;
     }
     .datatype-inspector-list li { border-top: 1px solid var(--line); }
+    .datatype-inspector-list .enumeration-value { padding: 8px 2px; overflow-wrap: anywhere; white-space: pre-wrap; }
     .datatype-inspector-list a {
       display: block;
       padding: 9px 2px;
@@ -1024,6 +1025,9 @@
                   <span class="legend-item subclass-legend"><svg width="24" height="14" viewBox="0 0 32 14" aria-hidden="true"><path d="M1 7H25" fill="none" stroke="currentColor" stroke-width="1.55"/><path d="M24 3L31 7L24 11Z" fill="currentColor"/></svg>rdfs:subClassOf</span>
                   <span class="legend-item"><span class="legend-dot object-property"></span>owl:ObjectProperty</span>
                   <span class="legend-item"><span class="legend-dot datatype-property"></span>owl:DatatypeProperty</span>
+                  {% if visualization.elements.edges | selectattr('data.edgeKind', 'equalto', 'rdf-property') | first %}
+                  <span class="legend-item rdf-property-legend"><svg width="24" height="14" viewBox="0 0 32 14" aria-hidden="true"><path d="M1 7H25" stroke="#426a92" stroke-width="1.8" stroke-dasharray="8 3 2 3"/><path d="M24 3L31 7L24 11Z" fill="#426a92"/></svg>rdf:Property</span>
+                  {% endif %}
                   <span class="legend-item"><span class="legend-dot equivalent-class"></span>owl:equivalentClass</span>
                 </div>
               </div>
@@ -1041,10 +1045,10 @@
         <div class="visualization-stage">
           <div id="ontology-graph" role="region" aria-label="Ontology graph visualization"></div>
           {% include "graph_icons.html.j2" %}
-          <aside class="datatype-inspector" id="datatype-inspector" aria-live="polite" hidden>
+          <aside class="datatype-inspector" id="datatype-inspector" aria-labelledby="datatype-inspector-title" aria-live="polite" hidden>
             <div class="datatype-inspector-header">
               <h3 id="datatype-inspector-title">Datatype properties</h3>
-              <button class="datatype-inspector-close" id="datatype-inspector-close" type="button" aria-label="Close datatype property details" title="Close">&times;</button>
+              <button class="datatype-inspector-close" id="datatype-inspector-close" type="button" aria-label="Close graph details" title="Close">&times;</button>
             </div>
             <p class="datatype-inspector-route" id="datatype-inspector-route"></p>
             <ul class="datatype-inspector-list" id="datatype-inspector-list"></ul>
@@ -1249,6 +1253,13 @@
             }
           },
           {
+            selector: "edge[edgeKind = 'rdf-property']",
+            style: {
+              "line-color": "#426a92", "target-arrow-color": "#426a92",
+              "line-style": "dashed", "line-dash-pattern": [8, 3, 2, 3], "width": 1.8
+            }
+          },
+          {
             selector: "edge[edgeKind = 'datatype-property']",
             style: {
               "line-color": "#66898c",
@@ -1370,8 +1381,8 @@
         const edges = originalElements.edges.filter(function (edge) {
           return (showDatatypeProperties || edge.data.edgeKind !== "datatype-property") && visibleNodeIds.has(edge.data.source) && visibleNodeIds.has(edge.data.target);
         });
-        const connectedLiterals = new Set(edges.filter(edge => edge.data.edgeKind === "datatype-property").map(edge => edge.data.target));
-        const connectedNodes = nodes.filter(node => node.data.kind !== "literal" || connectedLiterals.has(node.data.id));
+        const endpoints = new Set(edges.flatMap(edge => [edge.data.source, edge.data.target]));
+        const connectedNodes = nodes.filter(node => !["literal", "missing-endpoint"].includes(node.data.kind) || endpoints.has(node.data.id));
         return neighborhoodElements({ nodes: connectedNodes, edges }, focusId);
       }
 
@@ -1562,15 +1573,19 @@
         window.setTimeout(function () { cy.resize(); }, 0);
       }
 
+      function showGraphDetails(title, route, items) {
+        datatypeInspectorTitle.textContent = title;
+        datatypeInspectorRoute.textContent = route;
+        datatypeInspectorList.replaceChildren(...items);
+        datatypeInspector.hidden = false;
+        window.setTimeout(() => fitGraph(), 0);
+      }
+
       function showDatatypeInspector(edge) {
         const properties = edge.data("properties") || [];
-        if (!datatypeInspector || !datatypeInspectorTitle || !datatypeInspectorRoute || !datatypeInspectorList || !properties.length) {
-          return;
-        }
         const count = properties.length;
-        datatypeInspectorTitle.textContent = `${count} datatype ${count === 1 ? "property" : "properties"}`;
-        datatypeInspectorRoute.textContent = `${edge.source().data("label")} -> ${edge.target().data("label")}`;
-        datatypeInspectorList.replaceChildren(...properties.map(function (property) {
+        if (!count) return;
+        const items = properties.map(function (property) {
           const item = document.createElement("li");
           const link = document.createElement("a");
           const curie = document.createElement("small");
@@ -1580,11 +1595,21 @@
           link.appendChild(curie);
           item.appendChild(link);
           return item;
-        }));
-        datatypeInspector.hidden = false;
-        window.setTimeout(function () {
-          fitGraph();
-        }, 0);
+        });
+        showGraphDetails(`${count} datatype ${count === 1 ? "property" : "properties"}`,
+          `${edge.source().data("label")} -> ${edge.target().data("label")}`, items);
+      }
+
+      function showEnumeration(node) {
+        const values = node.data("oneOfValues");
+        const properties = node.connectedEdges().map(edge => edge.data("properties")?.map(p => p.title) || [edge.data("label")]).flat();
+        const items = values.map(value => {
+          const item = document.createElement("li");
+          item.className = "enumeration-value";
+          item.textContent = value;
+          return item;
+        });
+        showGraphDetails(`oneOf · ${values.length} values`, [...new Set(properties)].join(", "), items);
       }
 
       function safeFileName(extension) {
@@ -1618,6 +1643,13 @@
         return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1)}...`;
       }
 
+      function exportRelationKeys() {
+        return [
+          {kind:"subClassOf", label:"rdfs:subClassOf", color:"#111111", dash:[]},
+          {kind:"rdf-property", label:"rdf:Property", color:"#426a92", dash:[8,3,2,3]}
+        ].filter(key => cy.edges(`[edgeKind = '${key.kind}']`).length);
+      }
+
       async function exportRaster(format) {
         positionEdgeLabels();
         fitGraph();
@@ -1625,10 +1657,10 @@
         const groups = datatypeLegendGroups();
         const ontologies = ontologyLegendEntries();
         const ontologyHeight = 44 + ontologies.length * 24;
-        const hasSubclass = cy.edges("[edgeKind = 'subClassOf']").length > 0;
-        const relationHeight = hasSubclass ? 36 : 0;
+        const relations = exportRelationKeys();
+        const relationHeight = 36 * relations.length;
         const options = { full: true, scale, bg: "#ffffff", output: "blob" };
-        if (!groups.length && !ontologies.length && !hasSubclass) {
+        if (!groups.length && !ontologies.length && !relations.length) {
           const graphOnly = format === "jpg" ? cy.jpg(options) : cy.png(options);
           downloadBlob(graphOnly, safeFileName(format));
           return;
@@ -1667,15 +1699,17 @@
         });
         context.fillStyle = "#0f4449";
         context.font = "600 16px system-ui, sans-serif";
-        if (hasSubclass) {
-          const y = ontologyHeight + 12;
-          context.strokeStyle = context.fillStyle = "#111111";
+        relations.forEach((key, index) => {
+          const y = ontologyHeight + 12 + 36 * index;
+          context.strokeStyle = context.fillStyle = key.color;
+          context.setLineDash(key.dash);
           context.lineWidth = 1.55;
           context.beginPath(); context.moveTo(legendX + 24, y); context.lineTo(legendX + 50, y); context.stroke();
           context.beginPath(); context.moveTo(legendX + 48, y - 4); context.lineTo(legendX + 55, y); context.lineTo(legendX + 48, y + 4); context.closePath(); context.fill();
           context.font = "12px system-ui, sans-serif";
-          context.fillText("rdfs:subClassOf", legendX + 66, y + 4);
-        }
+          context.fillText(key.label, legendX + 66, y + 4);
+        });
+        context.setLineDash([]);
         context.fillStyle = "#0f4449";
         context.font = "600 16px system-ui, sans-serif";
         if (groups.length) context.fillText("Datatype properties", legendX + 24, ontologyHeight + relationHeight + 30);
@@ -1732,10 +1766,10 @@
         const groups = datatypeLegendGroups();
         const ontologies = ontologyLegendEntries();
         const ontologyHeight = ontologies.length ? 44 + ontologies.length * 24 : 0;
-        const hasSubclass = cy.edges("[edgeKind = 'subClassOf']").length > 0;
-        const relationHeight = hasSubclass ? 36 : 0;
+        const relations = exportRelationKeys();
+        const relationHeight = 36 * relations.length;
         const graphWidth = Math.max(bounds.w + padding * 2, 640);
-        const legendWidth = groups.length || ontologies.length || hasSubclass ? 380 : 0;
+        const legendWidth = groups.length || ontologies.length || relations.length ? 380 : 0;
         const legendHeight = 54 + ontologyHeight + relationHeight + groups.reduce(function (height, group) {
           return height + 38 + group.properties.length * 18;
         }, 0);
@@ -1756,8 +1790,9 @@
           const y1 = source.y + offsetY;
           const x2 = target.x + offsetX;
           const y2 = target.y + offsetY;
-          const stroke = edgeKind === "datatype-property" ? "#66898c" : edgeKind === "object-property" ? "#0f4449" : "#111111";
-          const dash = edgeKind === "object-property" ? " stroke-dasharray=\"7 5\"" : edgeKind === "datatype-property" ? " stroke-dasharray=\"2 5\"" : "";
+          const stroke = edge.style("line-color");
+          const dashPattern = {"object-property":"7 5", "datatype-property":"2 5", "rdf-property":"8 3 2 3"}[edgeKind];
+          const dash = dashPattern ? ` stroke-dasharray="${dashPattern}"` : "";
           const marker = edge.data("arrow") === "none" || edgeKind === "equivalent-class" || edgeKind === "equivalent-class-parallel" ? "" : " marker-end=\"url(#arrow)\"";
           const placement = edgeLabelPositions.get(edge.id());
           const labelX = placement?.x ?? (x1 + x2) / 2;
@@ -1799,8 +1834,10 @@
           const y = minY + 54 + index * 24;
           return `<rect x="${legendX + 24}" y="${y - 10}" width="12" height="12" fill="${item.color}"/><text x="${legendX + 44}" y="${y}" font-family="system-ui, sans-serif" font-size="12" fill="#202124">${xmlEscape(shortened(item.label))}</text>`;
         }).join("");
-        const relationY = minY + ontologyHeight + 12;
-        const relationSvg = hasSubclass ? `<path d="M${legendX + 24} ${relationY}h26" fill="none" stroke="#111" stroke-width="1.55"/><path d="M${legendX + 48} ${relationY - 4}l7 4l-7 4Z" fill="#111"/><text x="${legendX + 66}" y="${relationY + 4}" font-family="system-ui, sans-serif" font-size="12" fill="#202124">rdfs:subClassOf</text>` : "";
+        const relationSvg = relations.map((key, index) => {
+          const y = minY + ontologyHeight + 12 + 36 * index;
+          return `<path d="M${legendX + 24} ${y}h26" fill="none" stroke="${key.color}" stroke-width="1.55" stroke-dasharray="${key.dash.join(' ') || 'none'}"/><path d="M${legendX + 48} ${y - 4}l7 4l-7 4Z" fill="${key.color}"/><text x="${legendX + 66}" y="${y + 4}" font-family="system-ui, sans-serif" font-size="12" fill="#202124">${key.label}</text>`;
+        }).join("");
         const ontologyTitle = relationSvg + (ontologies.length ? `<text x="${legendX + 24}" y="${minY + 30}" font-family="system-ui, sans-serif" font-size="16" fill="#0f4449">Ontologies</text>` : "");
         const legendSvg = groups.length ? `<line x1="${legendX}" y1="${minY}" x2="${legendX}" y2="${minY + height}" stroke="#d8e0e1"/><text x="${legendX + 24}" y="${minY + ontologyHeight + relationHeight + 30}" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#0f4449">Datatype properties</text>${groups.map(function (group) {
           const routeY = legendY;
@@ -1867,6 +1904,15 @@
       cy.on("mouseout", "edge", () => { container.removeAttribute("title"); });
       cy.on("tap", "edge[edgeKind = 'datatype-property']", function (event) {
         showDatatypeInspector(event.target);
+      });
+      cy.on("tap", "node[oneOfValues]", event => showEnumeration(event.target));
+      cy.on("mouseover", "node[oneOfValues]", function (event) {
+        container.title = `Show all ${event.target.data("oneOfValues").length} values`;
+        container.style.cursor = "pointer";
+      });
+      cy.on("mouseout", "node[oneOfValues]", function () {
+        container.removeAttribute("title");
+        container.style.cursor = "default";
       });
       cy.on("mouseover", "edge[edgeKind = 'datatype-property']", function () {
         container.style.cursor = "pointer";
