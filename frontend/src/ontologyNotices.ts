@@ -9,10 +9,10 @@ export function ontologyNotices(ontology: Ontology, projectNotices: Project['not
   };
   projectNotices.filter(notice => notice.ontology === ontology.id).forEach(notice => add(notice.message));
   const sources: string[] = [];
-  for (const kind of ['reference', 'combined'] as const) {
-    const result = ontology.html?.[kind];
+  for (const kind of ['reference', 'combined', 'reference-markdown', 'combined-markdown'] as const) {
+    const result = kind === 'reference-markdown' ? ontology.markdown_reference : kind === 'combined-markdown' ? ontology.markdown_combined : ontology.html?.[kind];
     if (!result || !(result.report_available ?? (result.notices.length > 0))) continue;
-    sources.push(t(kind === 'reference' ? 'HTML-Dokumentation' : 'Kombinierte Dokumentation'));
+    sources.push(kind === 'reference-markdown' ? 'README.md' : kind === 'combined-markdown' ? t('Kombinierte Dokumentation') + ' (README.md)' : t(kind === 'reference' ? 'HTML-Dokumentation' : 'Kombinierte Dokumentation'));
     result.notices.forEach(add);
   }
   const generated = sources.length > 0;

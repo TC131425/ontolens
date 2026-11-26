@@ -1,5 +1,17 @@
 // German source labels and their English equivalents. Do not pass user content here.
 export const english: Readonly<Record<string, string>> = {
+  "Ontologiedokumentation": "Ontology documentation",
+  "Textkapitel": "Text chapters",
+  "Ausgabeformate": "Output formats",
+  "Dokumentation generieren": "Generate documentation",
+  "Dokumentation erstellt.": "Documentation generated.",
+  "Graph als PNG in der README": "Include graph PNG in README",
+  "Vorschauformat": "Preview format",
+  "Bitte ein Ausgabeformat auswählen.": "Select an output format.",
+  "Noch keine README erzeugt": "No README generated yet",
+  "README nicht gefunden": "README not found",
+  "Erzeugte Markdown-Dokumentation": "Generated Markdown documentation",
+  "README herunterladen": "Download README",
   "Eigene Annotationen": "Custom annotations",
   "Vorherige Version": "Previous version",
   "Versions-IRI": "Version IRI",

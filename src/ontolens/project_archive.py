@@ -46,10 +46,12 @@ def export_dependencies(pages: list[Path], root: Path) -> set[Path]:
         if not source.is_relative_to(root) or not source.is_file():
             raise ValueError(f'Exportdatei fehlt oder liegt außerhalb des Exportordners: {source}')
         found.add(source)
-        if source.suffix.lower() not in {'.html', '.htm', '.css', '.svg'}:
+        if source.suffix.lower() not in {'.html', '.htm', '.css', '.svg', '.md', '.markdown'}:
             continue
         text = source.read_text(encoding='utf-8')
-        refs = re.findall(r'url\(\s*[\x22\x27]?([^\)\x22\x27]+)', text)
+        if source.suffix.lower() in {'.md', '.markdown'}:
+            text = markdown.markdown(text, extensions=['extra', 'sane_lists'])
+        refs = [] if source.suffix.lower() in {'.md', '.markdown'} else re.findall(r'url\(\s*[\x22\x27]?([^\)\x22\x27]+)', text)
         if source.suffix.lower() == '.svg':
             svg = ElementTree.fromstring(text)
             refs.extend(value for node in svg.iter() for key, value in node.attrib.items() if key.rsplit('}', 1)[-1] == 'href')

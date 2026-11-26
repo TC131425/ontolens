@@ -48,7 +48,7 @@ def test_language_switch_preserves_drafts_and_document_language():
         page.get_by_role("dialog").get_by_role("button", name="Cancel").first.click()
         page.get_by_role("button", name="Open Projekte", exact=True).click()
         expect(page.get_by_label("Document language", exact=True)).to_have_value("de")
-        page.get_by_role("tab", name="Markdown", exact=True).click()
+        page.get_by_role("tab", name="Text chapters", exact=True).click()
         page.get_by_role("button", name="Edit", exact=True).click()
         page.get_by_role("textbox", name="Edit Markdown").fill("# Ungespeichert")
         language.select_option("de")

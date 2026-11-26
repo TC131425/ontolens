@@ -35,6 +35,18 @@ Edit `guide.md`, then generate the combined page:
 uv run ontolens demo.ttl --content guide.md -o build/library-guide.html
 ```
 
+For a publishable Markdown document instead, use the same source and slots:
+
+```sh
+uv run ontolens markdown demo.ttl --content guide.md -o build/library/README.md
+```
+
+The second command writes `build/library/<timestamp>_README/README.md`. It
+does not edit `guide.md`. Wiki links become ordinary links to the term entries;
+local chapter images are bundled relative to the output. Keep `img/` and
+`downloads/` with the README. In the GUI, save the linked chapters and choose
+**Combined documentation > Markdown (README.md) > Generate combined documentation**.
+
 Open `build/<timestamp>_library-guide/library-guide.html`. The template remains
 your editable source. Keep its figures relative to the Markdown file. If you
 generate a template without `-o`, move it out of `build/` before adopting it as
@@ -117,7 +129,7 @@ Supported slots:
 | `prefixes` | Namespace prefix list |
 | `used-ontologies` | Imported and referenced ontologies |
 | `downloads` | Available ontology downloads |
-| `visualization` | Interactive Cytoscape.js graph |
+| `visualization` | Interactive graph in HTML; static PNG in Markdown when `--graph` or **Include graph PNG in README** is enabled |
 | `overview` | Counts for classes and property categories |
 | `cross-reference` | Complete technical reference |
 
@@ -148,7 +160,7 @@ replacing selected text if there is a selection. Without an existing cursor
 position, the block is appended to the document. The editor regains focus after
 insertion. Changes remain unsaved until **Save** or **Ctrl+S** is used.
 Switch to **Read** to see images and formatted tables. Generated-section slots
-are expanded only when the combined HTML documentation is built; selecting a
+are expanded only when the combined HTML or Markdown documentation is built; selecting a
 quality-report slot does not enable the quality-report option by itself.
 
 ### Default placement

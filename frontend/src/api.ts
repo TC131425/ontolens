@@ -1,5 +1,8 @@
-export interface Ontology { id: string; input: string; content: string | null; options: Record<string, string | boolean | null>; html?: Partial<Record<'reference' | 'combined', ExportResult | null>> }
-export interface ExportResult { kind: 'reference' | 'combined' | 'markdown'; path: string; preview: string; download: string; notices: string[]; report_available?: boolean; available?: boolean; downloadLabel?: string; variants?: Record<string, {path: string; preview: string}> }
+export type ReferenceFormat = 'html' | 'markdown';
+export type DocumentKind = 'reference' | 'combined';
+export type DocumentOutput = DocumentKind | `${DocumentKind}-markdown`;
+export interface Ontology { markdown_combined?: ExportResult | null; markdown_reference?: ExportResult | null; id: string; input: string; content: string | null; options: Record<string, string | boolean | null>; html?: Partial<Record<'reference' | 'combined', ExportResult | null>> }
+export interface ExportResult { kind: DocumentOutput | 'markdown'; outputs?: Partial<Record<DocumentOutput, ExportResult>>; path: string; preview: string; download: string; notices: string[]; report_available?: boolean; available?: boolean; downloadLabel?: string; variants?: Record<string, {path: string; preview: string}> }
 export interface PortalResult extends Omit<ExportResult, 'kind'> { kind: 'portal' }
 export interface Project { revision: string; name: string; config: string; output: string; portal: {enabled: boolean; title: string; theme?: 'light' | 'dark' | 'both'; last_title?: string | null; selection?: string[] | null; result?: PortalResult | null}; ontologies: Ontology[]; notices: {ontology: string; message: string}[] }
 

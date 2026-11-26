@@ -1,13 +1,13 @@
 import { useText } from './uiLanguage';
 import { useEffect, useState } from 'react';
 import { FolderOpen, FilePlus2, Unlink, FileCode2, FileText, Layers } from 'lucide-react';
-import type { Ontology, Project, ExportResult } from './api';
+import type { Ontology, Project, ExportResult, ReferenceFormat } from './api';
 import { ExportNotices } from './ExportNotices';
 import { apiFetch } from './api';
 import { ThemeSelect } from './ThemeSelect';
 import { ontologyNotices } from './ontologyNotices';
 
-export function OntologyDetails({ ontology, notices, revision, output, onSaved, onProject, onExport, onMode, markdownDirty, onDraftChange }: { ontology: Ontology; notices: Project['notices']; revision: string; output: string; onSaved: (revision: string, options: Ontology['options']) => void; onProject: (project: Project) => void; onExport: (result: ExportResult) => void; onMode: (mode: ExportResult['kind']) => void; markdownDirty: boolean; onDraftChange?: (dirty: boolean) => void }) {
+export function OntologyDetails({ formats, onFormats, ontology, notices, revision, output, onSaved, onProject, onExport, onMode, markdownDirty, onDraftChange }: { formats: ReferenceFormat[]; onFormats: (formats: ReferenceFormat[]) => void; ontology: Ontology; notices: Project['notices']; revision: string; output: string; onSaved: (revision: string, options: Ontology['options']) => void; onProject: (project: Project) => void; onExport: (result: ExportResult) => void; onMode: (mode: ExportResult['kind']) => void; markdownDirty: boolean; onDraftChange?: (dirty: boolean) => void }) {
   const t = useText();
   const [tab, setTab] = useState<'settings' | 'markdown' | 'combined'>('settings');
   const keys = ['quality_report', 'recommendations', 'custom_annotations', 'check_content', 'skip_missing_images', 'show_missing_endpoints', 'include_external_classes'] as const;
@@ -93,12 +93,15 @@ export function OntologyDetails({ ontology, notices, revision, output, onSaved, 
         const saved = await request(`/api/ontologies/${encodeURIComponent(ontology.id)}/settings`, 'PATCH', {revision, ...settings});
         currentRevision = saved.revision; onSaved(saved.revision, saved.options);
       }
-      const result = await request(`/api/ontologies/${encodeURIComponent(ontology.id)}/export`, 'POST', {revision: currentRevision, kind: tab === 'settings' ? 'reference' : tab});
-      onExport(result); setMessage('HTML erstellt und verknüpft.');
+      const result = await request(`/api/ontologies/${encodeURIComponent(ontology.id)}/export`, 'POST', {revision: currentRevision, kind: tab === 'settings' ? 'reference' : tab, formats, markdown_graph: withMd && markdownGraph});
+      onExport(result); setMessage('Dokumentation erstellt.');
     } catch (error) {setFailed(true); setMessage(error instanceof Error ? error.message : 'Export fehlgeschlagen');}
     finally {setSaving(false);}
   }
   function changeTab(id: 'settings' | 'markdown' | 'combined') {setTab(id);onMode(id === 'settings' ? 'reference' : id);}
+  const withHtml = formats.includes('html');
+  const withMd = formats.includes('markdown');
+  const [markdownGraph, setMarkdownGraph] = useState(false);
   const htmlKind = tab === 'combined' ? 'combined' : 'reference';
   const linkedHtml = ontology.html?.[htmlKind];
   async function assignHtml(detach = false) {
@@ -128,15 +131,19 @@ export function OntologyDetails({ ontology, notices, revision, output, onSaved, 
         e.preventDefault();
         const next = e.key === 'Home' ? 'settings' : e.key === 'End' ? 'combined' : tabs[(index + (['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : tabs.length - 1)) % tabs.length];
         changeTab(next); document.getElementById(`detail-tab-${next}`)?.focus();
-      }}>{id === 'settings' ? <FileCode2 size={21} aria-hidden="true"/> : id === 'markdown' ? <FileText size={21} aria-hidden="true"/> : <Layers size={21} aria-hidden="true"/>}<span>{id === 'settings' ? t("HTML-Dokumentation") : id === 'markdown' ? 'Markdown' : t("Kombinierte Dokumentation")}</span></button>)}
+      }}>{id === 'settings' ? <FileCode2 size={21} aria-hidden="true"/> : id === 'markdown' ? <FileText size={21} aria-hidden="true"/> : <Layers size={21} aria-hidden="true"/>}<span>{id === 'settings' ? t("Ontologiedokumentation") : id === 'markdown' ? t("Textkapitel") : t("Kombinierte Dokumentation")}</span></button>)}
     </div>
     <div role="tabpanel" id="detail-export-panel" aria-labelledby={`detail-tab-${tab}`}>
     {tab !== 'markdown' && <>
+      <fieldset className="basic-options"><legend>{t("Ausgabeformate")}</legend>
+        {(['html', 'markdown'] as const).map(fmt => <label key={fmt}><input type="checkbox" checked={formats.includes(fmt)} disabled={saving} onChange={e => onFormats(e.target.checked ? [...formats, fmt] : formats.filter(f => f !== fmt))}/>{fmt === 'html' ? 'HTML' : 'Markdown (README.md)'}</label>)}
+        {withMd && <label><input type="checkbox" checked={markdownGraph} disabled={saving} onChange={e => setMarkdownGraph(e.target.checked)}/>{t("Graph als PNG in der README")}</label>}
+      </fieldset>
       <fieldset className="basic-options"><legend>{t("Optionen")}</legend>
-        <ThemeSelect value={theme} disabled={saving} onChange={setTheme}/>
+        {withHtml && <ThemeSelect value={theme} disabled={saving} onChange={setTheme}/>}
         {([['quality_report',t("Qualitätsbericht")],['recommendations',t("Metadatenempfehlungen")],['custom_annotations',t("Eigene Annotationen")],['skip_missing_images',t("Fehlende Ontologiebilder überspringen")],['show_missing_endpoints',t("Platzhalter für fehlende Domain/Range im Graphen")],['include_external_classes',t("Alle deklarierten externen Klassen im Graphen")]] as const).map(([key,label]) => <label key={key}><input type="checkbox" checked={draft[key]} disabled={saving} onChange={e => {const checked = e.currentTarget.checked;setDraft(d => ({...d, [key]: checked}));setMessage('');}}/>{label}</label>)}
       </fieldset>
-      <p className="settings-readonly">{t("Diese Optionen gelten für beide HTML-Ausgaben.")}</p>
+
     </>}
     {tab === 'combined' && <div className="combined-input"><strong>{t("Markdown-Eingabe")}</strong><p className="settings-readonly">{ontology.content || t("Keine Markdown-Datei zugeordnet.")}</p>{!ontology.content && <div className="settings-actions"><button disabled={saving} onClick={() => choose('content')}>{t("Datei zuordnen")}</button><button disabled={saving} onClick={() => changeTab('markdown')}>{t("Vorlage erstellen")}</button></div>}</div>}
     {tab === 'markdown' && <>
@@ -153,9 +160,9 @@ export function OntologyDetails({ ontology, notices, revision, output, onSaved, 
     </>}
       <div className="settings-actions"><button disabled={!dirty || saving} onClick={() => {setDraft(Object.fromEntries(keys.map(k => [k, ontology.options[k] === true])));setTheme(String(ontology.options.theme || 'light'));setLanguage(String(ontology.options.language || ''));setFormat(String(ontology.options.format || ''));setMessage('');}}>{t("Verwerfen")}</button><button disabled={!dirty || saving} onClick={save}>{saving ? t("Speichert …") : t("Übernehmen")}</button></div>
       {tab !== 'markdown' && <>
-        <div className="basic-fields markdown-path"><label>{t("Verknüpfte HTML-Datei")}<span className="path-picker"><input readOnly value={linkedHtml?.path || ''} placeholder={t("Nicht zugeordnet")} title={linkedHtml?.path}/><button disabled={saving} title={t("HTML-Datei auswählen")} aria-label={t("HTML-Datei auswählen")} onClick={() => assignHtml()}><FolderOpen size={18}/></button>{linkedHtml && <button disabled={saving} title={t("HTML entkoppeln (Datei behalten)")} aria-label={t("HTML entkoppeln")} onClick={() => assignHtml(true)}><Unlink size={18}/></button>}</span></label></div>
-        {linkedHtml && <p className="settings-readonly">{linkedHtml.available === false ? t("Die verknüpfte Datei wurde nicht gefunden. Bitte neu zuordnen oder entkoppeln.") : t("Gespeicherte HTML-Ausgabe. Für eine neue Generierung zuerst entkoppeln.")}</p>}
-        <button className="export-action" disabled={saving || !!linkedHtml || (tab === 'combined' && (!ontology.content || markdownDirty))} onClick={exportDocument}>{saving ? t("Bitte warten …") : tab === 'settings' ? t("HTML-Dokumentation generieren") : t("Kombinierte Dokumentation generieren")}</button>
+        {withHtml && <div className="basic-fields markdown-path"><label>{t("Verknüpfte HTML-Datei")}<span className="path-picker"><input readOnly value={linkedHtml?.path || ''} placeholder={t("Nicht zugeordnet")} title={linkedHtml?.path}/><button disabled={saving} title={t("HTML-Datei auswählen")} aria-label={t("HTML-Datei auswählen")} onClick={() => assignHtml()}><FolderOpen size={18}/></button>{linkedHtml && <button disabled={saving} title={t("HTML entkoppeln (Datei behalten)")} aria-label={t("HTML entkoppeln")} onClick={() => assignHtml(true)}><Unlink size={18}/></button>}</span></label></div>}
+        {withHtml && linkedHtml && <p className="settings-readonly">{linkedHtml.available === false ? t("Die verknüpfte Datei wurde nicht gefunden. Bitte neu zuordnen oder entkoppeln.") : t("Gespeicherte HTML-Ausgabe. Für eine neue Generierung zuerst entkoppeln.")}</p>}
+        <button className="export-action" disabled={saving || (!withHtml && !withMd) || (withHtml && !!linkedHtml) || (tab === 'combined' && (!ontology.content || markdownDirty))} onClick={exportDocument}>{saving ? t("Bitte warten …") : tab === 'settings' ? t("Dokumentation generieren") : t("Kombinierte Dokumentation generieren")}</button>
       </>}
       {tab === 'combined' && markdownDirty && <p role="status">{t("Bitte zuerst die Markdown-Änderungen speichern.")}</p>}
       <p className={failed ? 'export-error' : 'settings-readonly'} role={failed ? 'alert' : 'status'}>{t(message) || (dirty ? t("Änderungen werden beim Generieren gespeichert.") : t("Ausgabe im konfigurierten Projektordner."))}</p>

@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Save, ListChecks, BookOpen, Pencil, FileText, ImageOff } from 'lucide-react';
 import { apiFetch, apiUrl } from './api';
-import type { ExportResult } from './api';
+import type { ExportResult, ReferenceFormat } from './api';
 import { VariantSelect } from './ThemeSelect';
 import { MarkdownInsertToolbar } from './MarkdownInsertToolbar';
 import { insertMarkdownBlock, insertMarkdownInline } from './markdownInsert';
@@ -26,7 +26,7 @@ function MarkdownImage({ image, alt, title }: { image?: ImagePreview; alt?: stri
   return <img className="markdown-image" src={image.preview} alt={alt || ''} title={title} referrerPolicy="no-referrer" onError={() => setFailed(true)}/>;
 }
 
-export function ExportPreview({ mode, result: linked, markdown, loading, error, ontologyId, projectRevision, contentRevision, contentPath, onSaved, onDirty }: {mode: ExportResult['kind']; result?: ExportResult; markdown: string | null; loading: boolean; error: string; ontologyId: string; projectRevision: string; contentRevision: string; contentPath: string | null; onSaved: (content: string, revision: string) => void; onDirty: (dirty: boolean) => void}) {
+export function ExportPreview({ formats, onMode, mode, result: linked, markdown, loading, error, ontologyId, projectRevision, contentRevision, contentPath, onSaved, onDirty }: {formats: ReferenceFormat[]; onMode: (mode: ExportResult['kind']) => void; mode: ExportResult['kind']; result?: ExportResult; markdown: string | null; loading: boolean; error: string; ontologyId: string; projectRevision: string; contentRevision: string; contentPath: string | null; onSaved: (content: string, revision: string) => void; onDirty: (dirty: boolean) => void}) {
   const t = useText();
   const [variant, setVariant] = useState('light');
   const result = linked ? {...linked, ...linked.variants?.[variant]} : linked;
@@ -45,6 +45,9 @@ export function ExportPreview({ mode, result: linked, markdown, loading, error, 
   const images = imageState?.text === draft && imageState.path === contentPath ? imageState.images : [];
   const imageIssues = images.filter(image => image.error);
   const dirty = markdown !== null && draft !== markdown;
+  const documentOutput = mode !== 'markdown';
+  const documentKind = mode === 'combined' || mode === 'combined-markdown' ? 'combined' : 'reference';
+  const readme = mode === 'reference-markdown' || mode === 'combined-markdown';
   const documentPath = mode === 'markdown' ? contentPath : result?.path;
   useEffect(() => {setDraft(markdown ?? '');setMessage('');}, [markdown, contentPath]);
   useEffect(() => {setChecked(null);setCheckError('');selection.current = null;}, [contentPath]);
@@ -122,12 +125,16 @@ export function ExportPreview({ mode, result: linked, markdown, loading, error, 
       if (!event.repeat && !(event.target instanceof Element && event.target.closest('dialog'))) saveButton.current?.click();
     }
   }}>
-    <div className="document-header"><strong>{mode === 'reference' ? t("HTML-Dokumentation") : mode === 'combined' ? t("Kombinierte Dokumentation") : 'Markdown'}</strong>
-      {mode === 'markdown' && contentPath ? <a className="export-download" title={t("Gespeichertes Markdown herunterladen")} href={apiUrl(`/api/ontologies/${encodeURIComponent(ontologyId)}/markdown/download`)}><Download size={16}/>{t("Herunterladen")}</a> : result && result.available !== false && <a className="export-download" href={result.download}>{t(result.downloadLabel || "ZIP herunterladen")}</a>}
-      {documentPath && <details className="document-location"><summary><FileText size={15}/><span>{documentPath.split(/[\\/]/).pop()}</span></summary><div>{documentPath}</div></details>}
+    <div className="document-header">{documentOutput && formats.length === 2 ? <div className="view-switch" role="group" aria-label={t("Vorschauformat")}>
+      <button aria-pressed={!readme} onClick={() => onMode(documentKind)}>HTML</button>
+      <button aria-pressed={readme} onClick={() => onMode(`${documentKind}-markdown`)}>README.md</button>
+    </div> : <strong>{documentOutput && !formats.length ? t("Vorschau") : readme ? 'README.md' : mode === 'reference' ? t("HTML-Dokumentation") : mode === 'combined' ? t("Kombinierte Dokumentation") : t("Textkapitel")}</strong>}
+      {readme && formats.length > 0 && result?.available && <a className="export-download" href={result.preview + '?raw=true'}><Download size={16}/> README.md</a>}
+      {mode === 'markdown' && contentPath ? <a className="export-download" title={t("Gespeichertes Markdown herunterladen")} href={apiUrl(`/api/ontologies/${encodeURIComponent(ontologyId)}/markdown/download`)}><Download size={16}/>{t("Herunterladen")}</a> : (!documentOutput || formats.length > 0) && result && result.available !== false && <a className="export-download" href={result.download}>{t(result.downloadLabel || "ZIP herunterladen")}</a>}
+      {(!documentOutput || formats.length > 0) && documentPath && <details className="document-location"><summary><FileText size={15}/><span>{documentPath.split(/[\\/]/).pop()}</span></summary><div>{documentPath}</div></details>}
       {mode !== 'markdown' && result?.variants?.dark && <VariantSelect value={variant} onChange={setVariant}/>}
     </div>
-    {mode !== 'markdown' ? result ? result.available === false ? <div className="empty" role="alert"><h2>{t("HTML-Datei nicht gefunden")}</h2><p>{t("Bitte die Datei neu zuordnen oder die Verknüpfung lösen.")}</p></div> : <><p className="markdown-message">{t("Verknüpfte Ausgabe · Wird bei Änderungen an Quellen und Optionen nicht automatisch aktualisiert.")}</p><iframe className="html-export-preview" title={t("Erzeugte HTML-Dokumentation")} src={result.preview} sandbox="allow-scripts allow-downloads"/></> : <div className="empty"><h2>{t("Keine HTML-Datei zugeordnet")}</h2><p>{t("Dokumentation generieren oder eine vorhandene HTML-Datei auswählen.")}</p></div> : <>
+    {documentOutput && !formats.length ? <div className="empty">{t("Bitte ein Ausgabeformat auswählen.")}</div> : mode !== 'markdown' ? result ? result.available === false ? <div className="empty" role="alert"><h2>{t(readme ? "README nicht gefunden" : "HTML-Datei nicht gefunden")}</h2><p>{t("Bitte die Datei neu zuordnen oder die Verknüpfung lösen.")}</p></div> : <><p className="markdown-message">{t("Verknüpfte Ausgabe · Wird bei Änderungen an Quellen und Optionen nicht automatisch aktualisiert.")}</p><iframe className="html-export-preview" title={t(readme ? "Erzeugte Markdown-Dokumentation" : "Erzeugte HTML-Dokumentation")} src={result.preview} sandbox={readme ? "allow-downloads" : "allow-scripts allow-downloads"}/></> : <div className="empty"><h2>{t(readme ? "Noch keine README erzeugt" : "Keine HTML-Datei zugeordnet")}</h2>{!readme && <p>{t("Dokumentation generieren oder eine vorhandene HTML-Datei auswählen.")}</p>}</div> : <>
       <div className="markdown-toolbar">
         <div className="view-switch" role="group" aria-label={t("Markdown-Ansicht")}>
           <button aria-pressed={!source} onClick={() => setSource(false)}><BookOpen size={16}/>{t("Lesen")}</button>

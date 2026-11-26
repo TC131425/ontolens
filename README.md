@@ -8,6 +8,8 @@ readers do not need OntoLens. The graph and search work offline.
 Use the local web app to edit Markdown chapters, preview documents and manage projects.
 Use the CLI to build a single page or a collection from a YAML configuration.
 Both use the same documentation generator. Supported inputs are Turtle, RDF/XML, N-Triples and JSON-LD.
+Publish the technical reference as a GitHub-flavored README on its own, or
+combine it with your Markdown chapters using `ontolens markdown INPUT --content guide.md`.
 
 ## Quick start
 
@@ -26,7 +28,7 @@ Choose **one** of the following routes. Run the commands from the repository roo
    ```
 
 4. Open [OntoLens on localhost](http://localhost:8080). Select **New project**, choose a name and location, and use **Add files** to select an ontology from **Local drive**. Select **Create project**.
-5. Under **Ontologies**, select the ontology, open **HTML documentation** and select **Generate HTML documentation**. The result appears in the preview and stays linked when you reopen the project.
+5. Under **Ontologies**, select the ontology, open **Ontology documentation**, choose **HTML**, **Markdown (README.md)** or both, and select **Generate documentation**. The result appears in the preview and stays available when you reopen the project.
 
 The interface is available in English and German. The language selector changes the app, not your ontology labels, Markdown or exported documents.
 
@@ -59,6 +61,7 @@ When sharing the HTML, keep the adjacent `img/` and `downloads/` folders with it
 | I want to… | Guide |
 | --- | --- |
 | Look up a term, explore its neighbors or check for missing metadata | [HTML reference, graph and quality options](docs/html-reference.md) |
+| Publish the technical reference as a README on GitHub | [Generate a Markdown reference](docs/markdown-reference.md) |
 | Add narrative chapters, diagrams and examples to the reference | [Write a combined page with Markdown](docs/markdown-content.md) |
 | Build several ontologies together and publish a portal | [Configure a project and build a portal](docs/projects.md) |
 | Preview exports, link existing documents or manage project members | [Use the web workspace](docs/workspace.md) |

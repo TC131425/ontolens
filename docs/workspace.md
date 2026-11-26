@@ -29,11 +29,11 @@ the right column previews the selected tab. The navigation stays in place.
 
 | Tab | Input | Result |
 | --- | --- | --- |
-| **HTML documentation** | Ontology only | A read-only reference with metadata, classes, properties and a graph. |
-| **Markdown** | An existing `.md` file or a generated compact/standard template | An editable working file. Saving updates that file, not a new timestamped copy. |
-| **Combined documentation** | Ontology and linked, saved Markdown | An HTML page with chapters and the generated reference. You do **not** need to generate standalone HTML first. |
+| **Ontology documentation** | Ontology only | A read-only technical reference as HTML, Markdown (`README.md`), or both. |
+| **Text chapters** | An existing `.md` file or a generated compact/standard template | An editable working file. Saving updates that file, not a new timestamped copy. |
+| **Combined documentation** | Ontology and linked, saved Markdown | Chapters and generated sections as HTML, Markdown (`README.md`), or both. No standalone export is required. |
 
-In either HTML tab, choose **Color scheme** (Light, Dark or Both) and any checks,
+For HTML, choose **Color scheme** (Light, Dark or Both) and any checks,
 then generate. Pending export options are saved before the build. Look **below the
 generate button** for grouped findings from that run. Quality findings appear
 only when the quality report is enabled. Changing an option does not change a
@@ -45,12 +45,18 @@ reports of linked exports. It does not rerun quality checks on edited sources.
 Unlinking a document removes its report; linking an arbitrary HTML file does
 not supply a new one.
 
-On the Markdown tab, link an existing file or select a template profile and
+For a technical README, choose **Markdown (README.md)** in **Ontology documentation**.
+The preview offers the individual file and the bundle ZIP. A Markdown-only build can
+run while an earlier HTML document is linked. See [Markdown reference](markdown-reference.md).
+
+On the **Text chapters** tab, link an existing file or select a template profile and
 **Generate and link Markdown**. Switch between **Read** and **Edit**, use **Save**
 (or Ctrl+S / Cmd+S) to write changes, and **Check** to inspect an unsaved draft.
 Results appear below the document; missing or empty chapters do not block saving.
 The reader displays local images relative to the Markdown file. Generated section
-slots expand only in combined HTML. See [Markdown authoring](markdown-content.md)
+slots expand in combined exports, not in the working file. In **Combined documentation**,
+choose the formats, generate, then use the preview or download the bundle.
+The technical and combined README previews are stored separately. See [Markdown authoring](markdown-content.md)
 for insertion tools, image checks and supported syntax.
 
 ## Reuse or unlink a file

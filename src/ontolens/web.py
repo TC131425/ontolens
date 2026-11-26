@@ -24,7 +24,7 @@ from ruamel.yaml import YAML
 from yaml import YAMLError
 from rdflib.exceptions import ParserError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
 from .project import load_project
@@ -66,6 +66,8 @@ class ExportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: str
     kind: Literal["reference", "combined", "markdown"]
+    formats: list[Literal["html", "markdown"]] | None = None
+    markdown_graph: StrictBool = False
 
 
 class MarkdownUpdate(BaseModel):
@@ -191,8 +193,11 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
             raise HTTPException(422, 'HTML-Zuordnungen konnten nicht gelesen werden.') from error
 
     def store_assignment(ontology_id, kind, record):
+        store_assignments(ontology_id, {kind: record})
+
+    def store_assignments(ontology_id, records):
         data = assignments()
-        data.setdefault(ontology_id, {})[kind] = record
+        data.setdefault(ontology_id, {}).update(records)
         temporary = None
         try:
             with tempfile.NamedTemporaryFile(dir=config.parent, suffix='.json', delete=False) as stream:
@@ -216,7 +221,7 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
                 'variants': {name: {'path': str(path), 'preview': f'{url_prefix}/api/exports/{token}/files/{quote(path.relative_to(root).as_posix())}'} for name, path in variants.items()},
                 'download': f'{url_prefix}/api/exports/{token}/download', 'notices': record.get('notices', []),
                 'report_available': record.get('report_available', bool(record.get('archive') or record.get('notices'))),
-                'available': page.is_file(), 'downloadLabel': 'ZIP herunterladen' if archive.is_file() and archive.suffix == '.zip' else 'HTML herunterladen'}
+                'available': page.is_file(), 'downloadLabel': 'ZIP herunterladen' if archive.is_file() and archive.suffix == '.zip' else ('README herunterladen' if kind.endswith('-markdown') else 'HTML herunterladen')}
 
     def export_record(token):
         # Rebuild the registry from persistent assignments after a process restart.
@@ -237,10 +242,13 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
         pending = [page.resolve()]
         while pending:
             source = pending.pop()
-            if not source.is_file() or source.suffix.lower() not in {'.html', '.htm', '.css', '.svg'}:
+            if not source.is_file() or source.suffix.lower() not in {'.html', '.htm', '.css', '.svg', '.md', '.markdown'}:
                 continue
             text = source.read_text(encoding='utf-8', errors='replace')
-            refs = re.findall(r'url\(\s*[\x22\x27]?([^\)\x22\x27]+)', text)
+            if source.suffix.lower() in {'.md', '.markdown'}:
+                from markdown import markdown
+                text = markdown(text, extensions=['extra', 'sane_lists'])
+            refs = [] if source.suffix.lower() in {'.md', '.markdown'} else re.findall(r'url\(\s*[\x22\x27]?([^\)\x22\x27]+)', text)
             if source.suffix.lower() == '.svg':
                 from xml.etree import ElementTree
                 try:
@@ -631,7 +639,12 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
             editable(ontology_id, request.revision)
             loaded = project()
             item = next(o for o in loaded.ontologies if o.id == ontology_id)
-            if request.kind != 'markdown' and assignments().get(ontology_id, {}).get(request.kind):
+            if request.formats is not None and request.kind == 'markdown':
+                raise HTTPException(422, 'The editorial working file does not have output formats.')
+            formats = tuple(dict.fromkeys(request.formats if request.formats is not None else ['html']))
+            if not formats or (request.markdown_graph and 'markdown' not in formats):
+                raise HTTPException(422, 'Select a valid documentation format.')
+            if request.kind != 'markdown' and 'html' in formats and assignments().get(ontology_id, {}).get(request.kind):
                 raise HTTPException(409, 'Bitte zuerst die vorhandene HTML-Zuordnung lösen.')
             if request.kind != "reference" and item.content is None:
                 raise HTTPException(422, "Bitte zuerst Markdown zuordnen oder erzeugen.")
@@ -647,7 +660,9 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
                         "download": f"{url_prefix}/api/ontologies/{ontology_id}/markdown/download", "notices": notices}
             root = loaded.output / item.id / f"{datetime.now():%Y-%m-%dT%H-%M-%S}_{item.id}-{request.kind}-{token[:8]}"
             root.mkdir(parents=True, exist_ok=False)
-            page = generate(item.input, root / f"{item.id}-{request.kind}.html",
+            html = 'html' in formats
+            page = generate(item.input, root / (f"{item.id}-{request.kind}.html" if html else "README.md"),
+                            output_formats=formats, markdown_graph=request.markdown_graph,
                             content_path=item.content if request.kind == "combined" else None,
                             language=options.get("language"), rdf_format=options.get("format"),
                             recommendations=options.get("recommendations", False),
@@ -656,18 +671,24 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
                             show_missing_endpoints=options.get("show_missing_endpoints", False),
                             include_external_classes=options.get("include_external_classes", False),
                             skip_missing_images=options.get("skip_missing_images", False), notices=notices, theme=options.get("theme", "light"))
-            bundle = page.parent.parent if options.get('theme') == 'both' else page.parent
+            variants = html and options.get('theme') == 'both'
+            bundle = page.parent.parent if variants else page.parent
             archive = Path(shutil.make_archive(str(root / "documentation"), "zip", bundle))
             record = {'path': stored_path(page), 'archive': stored_path(archive), 'notices': notices, 'report_available': True}
-            if options.get('theme') == 'both':
+            records = {request.kind: record} if html else {}
+            if 'markdown' in formats:
+                records[f'{request.kind}-markdown'] = {**record, 'path': stored_path(page.with_name('README.md'))}
+            if variants:
                 record.update(root=stored_path(bundle), variants={v: stored_path(bundle / v / page.name) for v in ('light', 'dark')})
             with write_lock:
                 editable(ontology_id, request.revision)
-                if assignments().get(ontology_id, {}).get(request.kind):
+                if html and assignments().get(ontology_id, {}).get(request.kind):
                     raise HTTPException(409, 'Inzwischen wurde eine HTML-Datei zugeordnet. Die erzeugte Datei bleibt im Ausgabeordner erhalten.')
-                store_assignment(ontology_id, request.kind, record)
-            return linked_result(ontology_id, request.kind, record)
-        except (OSError, ValueError, SyntaxError, ParserError) as error:
+                store_assignments(ontology_id, records)
+            results = {k: linked_result(ontology_id, k, v) for k, v in records.items()}
+            primary = next(iter(results.values()))
+            return primary if request.formats is None else {**primary, 'outputs': results}
+        except (OSError, ValueError, RuntimeError, SyntaxError, ParserError) as error:
             raise HTTPException(422, f"Export fehlgeschlagen: {error}") from error
         finally:
             export_lock.release()
@@ -737,7 +758,7 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
         return FileResponse(record["download"], filename=record["download"].name)
 
     @app.get("/api/exports/{token}/files/{filename:path}")
-    def preview_export(token: str, filename: str):
+    def preview_export(token: str, filename: str, raw: bool = False):
         record = export_record(token)
         if record is None:
             raise HTTPException(404, "Export nicht gefunden")
@@ -745,6 +766,16 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
         path = (root / filename).resolve()
         if not path.is_relative_to(root) or not path.is_file() or not any(path in linked_files(page, root) for page in record['pages']):
             raise HTTPException(404, "Datei nicht gefunden")
+        if path == record['page'] and path.suffix.lower() in {'.md', '.markdown'}:
+            if raw:
+                return FileResponse(path, filename=path.name, media_type="text/markdown")
+            from markdown import markdown
+            body = markdown(path.read_text(encoding='utf-8'), extensions=['extra', 'sane_lists'])
+            return HTMLResponse('<!doctype html><meta charset="utf-8"><title>README</title><style>'
+                                'body{font:16px/1.55 system-ui;color:#243638;margin:1.5rem auto;padding:0 1rem;max-width:58rem;overflow-wrap:anywhere}'
+                                'h2{border-bottom:1px solid #cad4d5}a{color:#08666c}img{max-width:100%}'
+                                'table{border-collapse:collapse}th,td{padding:.35rem .65rem;border:1px solid #cad4d5;text-align:left;vertical-align:top}'
+                                '</style>' + body, headers={"Content-Security-Policy": "sandbox allow-downloads; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: http:; base-uri 'none'; form-action 'none'"})
         return FileResponse(path, headers={"Content-Security-Policy": "sandbox allow-scripts allow-downloads", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/project")
@@ -780,6 +811,8 @@ def create_project_app(config_path: Path | None = None, url_prefix: str = '') ->
                 "ontologies": [{"id": item.id, "input": str(item.input),
                                 "content": str(item.content) if item.content else None,
                                 "html": {kind: linked_result(item.id, kind, linked.get(item.id, {}).get(kind)) for kind in ('reference', 'combined')},
+                                "markdown_reference": linked_result(item.id, 'reference-markdown', linked.get(item.id, {}).get('reference-markdown')),
+                                "markdown_combined": linked_result(item.id, 'combined-markdown', linked.get(item.id, {}).get('combined-markdown')),
                                 "options": item.options} for item in loaded.ontologies]}
 
     @app.put('/api/ontologies/{ontology_id}/html/{kind}')

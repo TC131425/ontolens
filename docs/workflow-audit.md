@@ -50,8 +50,10 @@ tested. React navigation/discard handling was reviewed and corrected in code.
 
 | Function | CLI | Current GUI |
 | --- | --- | --- |
-| Technical HTML | `INPUT -o OUTPUT` | HTML documentation tab |
+| Technical HTML | `INPUT -o OUTPUT` | Ontology documentation tab |
+| Technical Markdown | `markdown INPUT` | Markdown (README.md) in Ontology documentation |
 | Combined HTML | `--content FILE` | Combined documentation tab; assigned Markdown required |
+| Combined Markdown | `markdown INPUT --content FILE` | Markdown (README.md) in Combined documentation; saved chapters required |
 | Markdown template | `init-content --profile compact/standard` | Both profiles; generation and assignment |
 | Template language | `init-content --language de/en` | Shared language field; de/en templates |
 | RDF parser | `--format` | Editable parser field; automatic detection when empty |
