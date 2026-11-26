@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from html import escape
 import json
 import mimetypes
+import os
 import re
 from pathlib import Path
 from threading import Lock
@@ -217,6 +218,36 @@ def prepare_html(source: Path, options: PdfOptions, root: Path | None = None) ->
     return str(soup), title, graph, list(dict.fromkeys(notices))
 
 
+def _render_graph(page, graph):
+    for name in ('cytoscape.min', 'layout-base', 'cose-base', 'cytoscape-fcose', 'graph-layout', 'graph-labels', 'pdf_graph'):
+        page.add_script_tag(path=str(STATIC / f'{name}.js'))
+    page.evaluate('elements => renderPdfGraph(elements)', graph)
+
+
+def write_graph_png(graph: dict, output: Path) -> None:
+    try:
+        from playwright.sync_api import sync_playwright, Error as PlaywrightError
+    except ImportError as error:
+        raise RuntimeError('Graph export requires the pdf extra and Playwright Chromium.') from error
+    if len(graph['nodes']) > 1000 or len(graph['edges']) > 3000:
+        raise ValueError('Graph too large for PNG export (up to 1000 nodes and 3000 edges).')
+    try:
+        with PDF_LOCK, sync_playwright() as engine:
+            browser = engine.chromium.launch(channel=os.getenv("ONTOLENS_BROWSER_CHANNEL") or None,
+                                             args=['--disable-dev-shm-usage'])
+            try:
+                page = browser.new_page(offline=True, service_workers='block')
+                page.set_content('<div id="ontology-graph"></div>')
+                _render_graph(page, graph)
+                uri = page.locator('img.pdf-graph').get_attribute('src')
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(base64.b64decode(uri.split(',', 1)[1], validate=True))
+            finally:
+                browser.close()
+    except PlaywrightError as error:
+        raise RuntimeError('Cannot render the graph. Check the Chromium installation (python -m playwright install chromium).') from error
+
+
 def render_pdf(source: Path, output: Path, options: PdfOptions = PdfOptions(), *, root: Path | None = None) -> list[str]:
     try:
         from playwright.sync_api import sync_playwright, Error as PlaywrightError
@@ -234,10 +265,7 @@ def render_pdf(source: Path, output: Path, options: PdfOptions = PdfOptions(), *
                     page.set_default_timeout(60000)
                     page.set_content(html, wait_until='load')
                     if graph is not None:
-                        for name in ('cytoscape.min', 'layout-base', 'cose-base', 'cytoscape-fcose',
-                                     'graph-layout', 'graph-labels', 'pdf_graph'):
-                            page.add_script_tag(path=str(STATIC / f'{name}.js'))
-                        page.evaluate('elements => renderPdfGraph(elements)', graph)
+                        _render_graph(page, graph)
                     page.evaluate('async () => { await document.fonts.ready; await Promise.all(Array.from(document.images, img => img.decode().catch(() => {}))); }')
                     broken = page.evaluate('() => Array.from(document.images).filter(img => !img.naturalWidth).map(img => img.alt || "image")')
                     if broken:

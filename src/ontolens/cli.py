@@ -10,6 +10,8 @@ from .render import generate
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "markdown":
+        return _export_markdown(argv[1:])
     if argv and argv[0] == "abox":
         return _build_abox(argv[1:])
     if argv and argv[0] == "init-content":
@@ -21,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "pdf":
         return _export_pdf(argv[1:])
     parser = argparse.ArgumentParser(description="Generate static HTML documentation for RDF/OWL ontologies.")
-    parser.epilog = "Create a Markdown template with: ontolens init-content INPUT --language de --profile standard"
+    parser.epilog = "Technical README: ontolens markdown INPUT. Editable chapter template: ontolens init-content INPUT."
     parser.add_argument("input", type=Path, help="Input ontology file (.ttl, .rdf, .nt, .jsonld).")
     parser.add_argument(
         "-o",
@@ -45,23 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-content", action="store_true", help="Report missing or empty Markdown chapters without blocking the HTML build; requires --content.")
     parser.add_argument("--skip-missing-images", action="store_true", help="Skip missing ontology figures with a warning (Markdown images remain required).")
     args = parser.parse_args(argv)
-    if args.check_content and not args.content:
-        parser.error("--check-content requires --content")
-
-    if args.check_content:
-        from .content import read_editorial_source
-        from .content_check import check_content
-
-        source = read_editorial_source(args.content)
-        try:
-            issues = check_content(source)
-        except ValueError as error:
-            parser.error(str(error))
-        german = (source.language or args.language or "en").lower().split("-")[0] == "de"
-        print(f"Markdown ({source.profile}): {len(issues)} " + ("Hinweis(e)" if german else "notice(s)"), file=sys.stderr)
-        for issue in issues:
-            status = ({"missing": "fehlt", "empty": "leer"} if german else {"missing": "missing", "empty": "empty"})[issue.kind]
-            print(f"  [{issue.chapter}] {issue.title}: {status}", file=sys.stderr)
+    _check_chapters(args, parser)
 
     output = args.output or Path("build") / args.input.stem / f"{args.input.stem}.html"
     generated = generate(
@@ -81,6 +67,56 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Generated {generated}")
     if args.theme == 'both':
         print(f"Generated {generated.parent.parent / 'dark' / generated.name}")
+    return 0
+
+
+def _check_chapters(args, parser):
+    if not args.check_content:
+        return
+    if not args.content:
+        parser.error("--check-content requires --content")
+    from .content import read_editorial_source
+    from .content_check import check_content
+    try:
+        source = read_editorial_source(args.content)
+        issues = check_content(source)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    german = (source.language or args.language or "en").lower().split("-")[0] == "de"
+    print(f"Markdown ({source.profile}): {len(issues)} " + ("Hinweis(e)" if german else "notice(s)"), file=sys.stderr)
+    for issue in issues:
+        status = ({"missing": "fehlt", "empty": "leer"} if german else {"missing": "missing", "empty": "empty"})[issue.kind]
+        print(f"  [{issue.chapter}] {issue.title}: {status}", file=sys.stderr)
+
+
+def _export_markdown(argv: list[str]) -> int:
+    from rdflib.exceptions import ParserError
+    parser = argparse.ArgumentParser(prog="ontolens markdown", description="Export a technical or combined ontology document as GitHub-flavored Markdown.")
+    parser.add_argument("input", type=Path)
+    parser.add_argument("-o", "--output", type=Path, help="Output filename (default: build/<input-stem>/README.md, in a timestamped bundle).")
+    parser.add_argument("--format", help="RDFLib input parser, e.g. turtle, xml, nt, json-ld.")
+    parser.add_argument("--content", type=Path, help="Markdown chapters with optional OntoLens section slots.")
+    parser.add_argument("--check-content", action="store_true", help="Report missing or empty chapters; requires --content.")
+    parser.add_argument("--language", help="Preferred RDF language; defaults to the chapter language or en.")
+    parser.add_argument("--recommendations", action="store_true", help="Include missing metadata placeholders.")
+    parser.add_argument("--quality-report", action="store_true", help="Include quality findings.")
+    parser.add_argument("--custom-annotations", action="store_true", help="Include custom term annotations.")
+    parser.add_argument("--skip-missing-images", action="store_true", help="Skip missing ontology figures.")
+    parser.add_argument("--graph", action="store_true", help="Include a static graph PNG (requires Playwright Chromium).")
+    parser.add_argument("--show-missing-endpoints", action="store_true", help="Include graph placeholders for missing endpoints.")
+    parser.add_argument("--include-external-classes", action="store_true", help="Include all declared external classes in the graph.")
+    args = parser.parse_args(argv)
+    output = args.output or Path("build") / args.input.stem / "README.md"
+    _check_chapters(args, parser)
+    try:
+        result = generate(args.input, output, content_path=args.content, output_formats=("markdown",), markdown_graph=args.graph,
+                          rdf_format=args.format, language=args.language, recommendations=args.recommendations,
+                          quality_report=args.quality_report, include_custom_annotations=args.custom_annotations,
+                          skip_missing_images=args.skip_missing_images, show_missing_endpoints=args.show_missing_endpoints,
+                          include_external_classes=args.include_external_classes)
+    except (OSError, ValueError, RuntimeError, SyntaxError, ParserError) as error:
+        parser.error(str(error))
+    print(f"Generated {result}")
     return 0
 
 

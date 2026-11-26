@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from xml.etree import ElementTree
 
 import markdown
@@ -12,13 +12,14 @@ from bs4 import BeautifulSoup, Comment, Tag
 from markdown.extensions import Extension
 from markdown.extensions.toc import TocExtension, slugify as markdown_slugify
 from markdown.inlinepatterns import InlineProcessor
+from markdown.preprocessors import Preprocessor
 
 from .assets import AssetBundle
 from .model import OntologyDoc, TermDoc
 
 
 SLOT_MARKER = re.compile(
-    r"^\s*<!--\s*ontolens:([a-z0-9_-]+)\s*-->\s*$",
+    r"^ {0,3}<!--[ \t]*ontolens:([a-z0-9_-]+)[ \t]*-->[ \t]*$",
     flags=re.IGNORECASE | re.MULTILINE,
 )
 SLOT_ELEMENT = re.compile(r'<div\s+data-ontolens-slot="([a-z0-9-]+)"\s*></div>')
@@ -256,7 +257,9 @@ def render_editorial_content(
         markers.append(slot)
         return f'\n\n<div data-ontolens-slot="{slot}"></div>\n\n'
 
-    marked_source = SLOT_MARKER.sub(replace_marker, source.markdown)
+    class SlotPreprocessor(Preprocessor):
+        def run(self, lines):
+            return SLOT_MARKER.sub(replace_marker, "\n".join(lines)).split("\n")
     terms = _term_lookup(doc)
     reserved_ids = _reserved_ids(doc)
 
@@ -275,7 +278,9 @@ def render_editorial_content(
         ],
         output_format="html5",
     )
-    rendered = _apply_chapter_markers(renderer.convert(marked_source), reserved_ids)
+    # Expand slots after fenced code is stashed and before HTML block processing.
+    renderer.preprocessors.register(SlotPreprocessor(renderer), "ontolens_slots", 24)
+    rendered = _apply_chapter_markers(renderer.convert(source.markdown), reserved_ids)
     rendered, image_sources = _bundle_content_images(rendered, source.path.parent, assets)
     blocks = _split_blocks(rendered)
 
@@ -404,7 +409,10 @@ def _split_frontmatter(text: str, path: Path) -> tuple[dict, str]:
     closing = next((index for index, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
     if closing is None:
         raise ValueError(f"Unclosed YAML frontmatter in {path}")
-    data = yaml.safe_load("".join(lines[1:closing])) or {}
+    try:
+        data = yaml.safe_load("".join(lines[1:closing])) or {}
+    except yaml.YAMLError as error:
+        raise ValueError(f"Invalid YAML frontmatter in {path}: {error}") from error
     if not isinstance(data, dict):
         raise ValueError(f"YAML frontmatter in {path} must be a mapping")
     return data, "".join(lines[closing + 1 :])
@@ -654,12 +662,13 @@ def _bundle_content_images(rendered: str, content_dir: Path, assets: AssetBundle
         parsed = urlsplit(src)
         source_path = Path(src) if Path(src).is_absolute() else content_dir / unquote(parsed.path)
         bundled = assets.copy_image(source_path)
+        sources.add(bundled)
+        bundled = quote(bundled, safe="/")
         if parsed.query:
             bundled += f"?{parsed.query}"
         if parsed.fragment:
             bundled += f"#{parsed.fragment}"
         image["src"] = bundled
-        sources.add(bundled)
     return str(soup), sources
 
 

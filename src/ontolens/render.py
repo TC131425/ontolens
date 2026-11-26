@@ -70,8 +70,15 @@ def generate(
     show_missing_endpoints: bool = False,
     include_external_classes: bool = False,
     _final_path: bool = False,
+    output_formats: tuple[str, ...] = ("html",),
+    markdown_graph: bool = False,
 ) -> Path:
-    if theme == 'both':
+    formats = set(output_formats)
+    if not formats or formats - {"html", "markdown"}:
+        raise ValueError("Select HTML, Markdown or both.")
+    if formats == {"markdown"} and output_path.suffix.lower() not in {".md", ".markdown"}:
+        raise ValueError("The Markdown output filename must end in .md or .markdown.")
+    if theme == 'both' and "html" in formats:
         bundle = _timestamped_output_path(output_path, generated_at).parent
         for variant in ('light', 'dark'):
             generate(input_path, bundle / variant / output_path.name, rdf_format=rdf_format,
@@ -79,7 +86,8 @@ def generate(
                      quality_report=quality_report, include_custom_annotations=include_custom_annotations,
                      generated_at=generated_at, skip_missing_images=skip_missing_images,
                      notices=notices if variant == 'light' else None, theme=variant,
-                     show_missing_endpoints=show_missing_endpoints, include_external_classes=include_external_classes, _final_path=True)
+                     show_missing_endpoints=show_missing_endpoints, include_external_classes=include_external_classes, _final_path=True,
+                     output_formats=output_formats if variant == "light" else ("html",), markdown_graph=markdown_graph)
         return bundle / 'light' / output_path.name
     editorial_source = read_editorial_source(content_path) if content_path else None
     resolved_language = language or (editorial_source.language if editorial_source else None) or "en"
@@ -91,19 +99,39 @@ def generate(
                            if not _is_external(figure.src) and not (input_path.parent / figure.src).is_file())
     if not _final_path:
         output_path = _timestamped_output_path(output_path, generated_at)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if not _final_path and "markdown" in formats:
+        # Separate consecutive CLI exports even if both start in the same second.
+        directory = output_path.parent
+        sequence = 1
+        while True:
+            try:
+                output_path.parent.mkdir(parents=True, exist_ok=False)
+                break
+            except FileExistsError:
+                sequence += 1
+                output_path = directory.with_name(f"{directory.name}-{sequence}") / output_path.name
+    else:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
     assets = AssetBundle(output_path.parent)
     doc = _with_unique_term_anchors(doc)
     doc = _bundle_hero_assets(doc, input_path.parent, assets, skip_missing_images)
     doc = _with_default_download(doc, input_path, output_path.parent)
-    content = None
-    if editorial_source:
-        content = render_editorial_content(
-            editorial_source,
-            doc,
-            assets,
-            quality_report=quality_report,
-        )
+    content = render_editorial_content(editorial_source, doc, assets, quality_report=quality_report) if editorial_source else None
+    if "markdown" in formats:
+        from .markdown_reference import render_markdown
+        md_path = output_path if formats == {"markdown"} else output_path.with_name("README.md")
+        graph_href = None
+        if markdown_graph:
+            from .pdf_export import write_graph_png
+            data = _visualization_data(doc, show_missing_endpoints, resolved_language, include_external_classes)
+            if data["elements"]["nodes"]:
+                # Keep the generated PNG separate from figures with the same filename.
+                graph_href = "img/graph/ontology.png"
+                write_graph_png({**data["elements"], "ontologies": data["ontologies"]}, md_path.parent / graph_href)
+        md_path.write_text(render_markdown(doc, quality_report=quality_report, graph=graph_href,
+                                           content=content, language=resolved_language), encoding="utf-8")
+        if formats == {"markdown"}:
+            return md_path
     output_path.write_text(
         render_html(doc, quality_report=quality_report, content=content, language=resolved_language, theme=theme, show_missing_endpoints=show_missing_endpoints, include_external_classes=include_external_classes),
         encoding="utf-8",
