@@ -172,3 +172,9 @@ body { overflow: hidden; }
 }
 .ui-language { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; color: var(--muted); }
 .ui-language select { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 8px 4px; }
+.pending-source{width:100%;min-width:0}
+.pending-source-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pending-source-heading strong{margin-right:auto;overflow-wrap:anywhere}
+.pending-source-heading button{display:inline-flex;align-items:center;gap:6px}
+.attached-images{list-style:none;padding:0;margin:6px 0 0}
+.project-inputs .attached-images li{padding:3px 0;border:none;font-size:12px;overflow-wrap:anywhere}

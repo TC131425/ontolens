@@ -1,7 +1,8 @@
 import { useText } from './uiLanguage';
 import { useEffect, useState } from 'react';
-import { ArrowRight, FolderOpen, FolderPlus, Plus, X, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowRight, FolderOpen, FolderPlus, X, RefreshCw, Trash2 } from 'lucide-react';
 import { setProjectBase, appFetch } from './api';
+import { OntologySourceActions, PendingSources, type SourceUpload, importSources } from './OntologySourceActions';
 
 type ProjectEntry = {id: string; path: string; base: string; name: string; count: number; available: boolean};
 export function ProjectsHome({onOpen}: {onOpen: (id: string) => void}) {
@@ -11,7 +12,8 @@ export function ProjectsHome({onOpen}: {onOpen: (id: string) => void}) {
   const [name, setName] = useState('');
   const [directory, setDirectory] = useState('');
   const [files, setFiles] = useState<string[]>([]);
-  const [copySources, setCopySources] = useState(true);
+  const [uploads, setUploads] = useState<SourceUpload[]>([]);
+  const fileCount = files.length + uploads.length;
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,15 +54,20 @@ export function ProjectsHome({onOpen}: {onOpen: (id: string) => void}) {
     {error && <p className="export-error" role="alert">{t(error)}</p>}
     {creating && <section className="new-project" aria-label={t("Neues Projekt")}>
       <div className="projects-heading"><h2>{t("Neues Projekt")}</h2><button className="icon" title={t("Abbrechen")} aria-label={t("Neues Projekt abbrechen")} disabled={busy} onClick={() => setCreating(false)}><X size={18}/></button></div>
-      <form onSubmit={event => {event.preventDefault();void act(async () => {const data = await request('/api/projects', {name, directory, ontologies:files, copy_sources:copySources});activate(data.project);});}}>
+      <form onSubmit={event => {event.preventDefault();void act(async () => {
+        const data = uploads.length ? await importSources('new', uploads, {name, directory}, files)
+          : await request('/api/projects', {name, directory, ontologies: files, copy_sources: false});
+        activate(data.project);
+      });}}>
         <div className="new-project-fields"><label>{t("Projektname")}<input autoFocus required maxLength={120} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>
         <label>{t("Speicherordner")}<span className="path-picker"><input readOnly required value={directory} placeholder={t("Ordner auswählen")}/><button type="button" aria-label={t("Projektordner auswählen")} title={t("Projektordner auswählen")} disabled={busy} onClick={() => act(async () => {const data = await request('/api/projects/dialog/directory', {});if(data.path) setDirectory(data.path);})}><FolderOpen size={18}/></button></span></label></div>
-        <div className="projects-heading"><h3>{t("Ontologien (")}{files.length})</h3><button type="button" disabled={busy} onClick={() => act(async () => {const data = await request('/api/projects/dialog/ontologies', {});setFiles(previous => [...new Set([...previous, ...data.paths as string[]])]);})}><Plus size={17}/>{t("Dateien hinzufügen")}</button></div>
+        <div className="projects-heading"><h3>{t("Ontologien (")}{fileCount})</h3><OntologySourceActions busy={busy}
+          onFiles={chosen => setUploads(previous => [...previous, ...chosen])}
+          onLink={() => act(async () => {const data = await request('/api/projects/dialog/ontologies', {});setFiles(previous => [...new Set([...previous, ...data.paths as string[]])]);})}/></div>
+        <PendingSources uploads={uploads} setUploads={setUploads} busy={busy}/>
         <ul className="project-inputs">{files.map(file => <li key={file}><div><strong>{file.split(/[\\/]/).pop()}</strong><small>{file}</small></div><button type="button" className="icon" title={t("Aus Auswahl entfernen")} aria-label={t("{name} entfernen", {name: file.split(/[\\/]/).pop()})} disabled={busy} onClick={() => setFiles(previous => previous.filter(p => p !== file))}><X size={16}/></button></li>)}</ul>
-        {!files.length && <p className="muted">{t("Noch keine Ontologien ausgewählt.")}</p>}
-        <label className="copy-source-option"><input type="checkbox" checked={copySources} disabled={busy} onChange={e => setCopySources(e.target.checked)}/>{t("Ontologien und lokale Bilder ins Projekt kopieren")}</label>
-        <p className="muted">{copySources ? t("Eigenständiger Projektordner mit relativen Pfaden. Originaldateien bleiben unverändert. Externe Bild-URLs bleiben online.") : t("Quelldateien werden nur verknüpft. Nach dem Verschieben sind diese Pfade möglicherweise nicht mehr erreichbar.")}</p>
-        <div className="projects-actions"><button className="primary-action" disabled={busy || !name.trim() || !directory || !files.length} type="submit"><FolderPlus size={18}/>{busy ? t("Bitte warten …") : t("Projekt erstellen")}</button></div>
+        {!fileCount && <p className="muted">{t("Noch keine Ontologien ausgewählt.")}</p>}
+        <div className="projects-actions"><button className="primary-action" disabled={busy || !name.trim() || !directory || !fileCount} type="submit"><FolderPlus size={18}/>{busy ? t("Bitte warten …") : t("Projekt erstellen")}</button></div>
       </form>
     </section>}
     <div className="projects-search"><input type="search" aria-label={t("Projekte suchen")} placeholder={t("Projekte suchen …")} value={search} onChange={e => setSearch(e.target.value)}/><span>{visible.length} {t(visible.length === 1 ? "Projekt" : "Projekte")}</span><button className="icon" title={t("Projektliste aktualisieren")} aria-label={t("Projektliste aktualisieren")} disabled={busy} onClick={refresh}><RefreshCw size={17}/></button></div>
